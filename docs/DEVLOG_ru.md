@@ -1,5 +1,18 @@
 # Журнал разработки (кратко)
 
+## 2026-12-12 — Фаза 0, этап 0.2 «Типы»
+
+Добавлен модуль общих типов данных `src/homeostatic_core/types.py` (без логики).
+
+- `Action`/`ACTIVE_ACTIONS`/`RESERVED_ACTIONS` (REFUSE только в зарезервированных), `Mode`, `ValenceLabel` — строковые enum'ы; `GenomeTier` — обычный Enum.
+- `StateVector` — 28 полей групп A–E с дефолтами §3, методы сериализации, `__add__`/`__sub__`, `distance_to`, `clamp`, `field_names`, `group_of`, `max_intero`.
+- `GainVector` — ровно 7 операционных полей с дефолтами §4, `clamp`, `field_names`.
+- `Valence`, `PredictionError` (раздельные `pe_user`/`pe_world`), `CoreAction`, `Triplet` (с `pe_user`/`pe_world`), `ShieldResult`, `SleepReport.empty()`.
+- `__init__.py` пакета экспортирует ключевые типы: работает `from homeostatic_core import Action`.
+- Тесты: `tests/unit/test_types.py` (21 тест) и AST-тест `tests/unit/test_no_bio_names.py` (правило имён §0.4).
+- Обновлены `docs/architect.md`, `docs/architect_ru.md`.
+- Проверки: `pytest tests/` → `23 passed`.
+
 ## 2026-12-12 — Фаза 0, этап 0.1 «Скелет», версия 0.1.0
 
 Сделан минимальный устанавливаемый каркас пакета homeostatic-core.

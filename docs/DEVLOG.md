@@ -1,5 +1,18 @@
 # Development Log (Summary)
 
+## 2026-12-12 — Phase 0, Stage 0.2 "Types"
+
+Added the shared data types module `src/homeostatic_core/types.py` (types only, no logic).
+
+- `Action`/`ACTIVE_ACTIONS`/`RESERVED_ACTIONS` (REFUSE is reserved only), `Mode`, `ValenceLabel` — string enums; `GenomeTier` — plain `Enum`.
+- `StateVector` — 28 fields of groups A–E with §3 defaults, serialisation helpers, `__add__`/`__sub__`, `distance_to`, `clamp`, `field_names`, `group_of`, `max_intero`.
+- `GainVector` — exactly 7 operational fields with §4 defaults, `clamp`, `field_names`.
+- `Valence`, `PredictionError` (separate `pe_user`/`pe_world`), `CoreAction`, `Triplet` (with `pe_user`/`pe_world`), `ShieldResult`, `SleepReport.empty()`.
+- Package `__init__.py` exports the key types: `from homeostatic_core import Action` works.
+- Tests: `tests/unit/test_types.py` (21 tests) and the AST naming guard `tests/unit/test_no_bio_names.py` (§0.4).
+- Updated `docs/architect.md`, `docs/architect_ru.md`.
+- Verifications: `pytest tests/` → `23 passed`.
+
 ## 2026-12-12 — Phase 0, Stage 0.1 "Skeleton", Version 0.1.0
 
 A minimal, installable framework for the `homeostatic-core` package has been created.
