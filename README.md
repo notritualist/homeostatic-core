@@ -218,7 +218,40 @@ Clone the repository, change into the project directory, and install the package
 
 git clone https://github.com/your-org/homeostatic-core.git
 cd homeostatic-core
-pip install -e ".[dev]"
+pip install -e ".[dev,postgres]"
+
+
+### Local PostgreSQL
+
+The core stores its history in PostgreSQL. A local database with pgvector is provided:
+
+```bash
+cp .env.example .env          # set AGENT_DB_PASSWORD to your PostgreSQL password
+docker compose --env-file .env -f configs/docker-compose.yaml up -d
+```
+
+The container creates the role `agent` and database `homeostatic_core_db`; the password
+comes from `AGENT_DB_PASSWORD` in `.env` (see `configs/postgres_config.yaml`). On the first
+`CoreDBManager().ensure_schema_ready()` call the core creates the schemas
+`homeostatic_core` and `architect` and applies migrations `HC_V001`–`HC_V011`.
+Migration `V009` stays skipped while `pgvector.enabled: false`.
+
+```python
+from db_manager.db_manager import CoreDBManager
+
+db = CoreDBManager()
+db.ensure_schema_ready()
+with db.connect() as conn:
+    ...
+```
+
+The live database tests require a running PostgreSQL and **fail** (not skip) when it is
+unavailable. The `.env` parser tests are offline:
+
+```bash
+python -m pytest tests/unit/test_db_manager.py -v   # 7 passed
+python -m pytest tests/ -q                          # 30 passed
+```
 
 
 ### Integration

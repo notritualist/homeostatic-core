@@ -1,5 +1,16 @@
 # Development Log (Summary)
 
+## 2026-12-12 — Phase 0, Stage 0.3 "Database manager"
+
+- Added the shared PostgreSQL layer in `src/db_manager/`: `load_db_config`, `load_postgres_config`, `CoreDBManager`, `_read_dotenv`, `ensure_postgres_schema_ready`, and `PGMigrationManager`.
+- Added migrations `V001..V011` with schema-qualified objects, detailed table/column comments, an `updated_at` trigger, and `HC_V...` journal versions.
+- `V009` installs pgvector in `public` and uses `halfvec(2560)`; it is skipped while `pgvector.enabled: false`.
+- Added `configs/postgres_config.yaml` with `password_env: AGENT_DB_PASSWORD`, `.env.example`, and `configs/docker-compose.yaml`.
+- Added `tests/unit/test_db_manager.py`: 4 live PostgreSQL tests via `CoreDBManager` and 3 offline `.env` parser tests; DB tests fail when the database is unavailable (no skip).
+- `pyproject.toml`: `db_manager*` is packaged and `*.sql` is included as package data.
+- Verifications: `pytest tests/unit/test_db_manager.py -v` → `7 passed`; `pytest tests/ -q` → `30 passed`.
+- Updated `docs/architect.md`, `docs/architect_ru.md`, `README.md`, `README_ru.md`, `docs/workbook/project.md`, `docs/workbook/speka.md`.
+
 ## 2026-12-12 — PostgreSQL driver replacement: psycopg2 → psycopg3
 
 `psycopg2 2.9.13` was removed from the environment; `psycopg 3.3.10`, the native `psycopg-c 3.3.10` extension (`pip install "psycopg[c]"`), and `psycopg-pool 3.3.4` (ConnectionPool) were installed.

@@ -1,0 +1,16 @@
+# /configs/postgres_config.yaml
+#
+# Local development connection settings for homeostatic-core.
+# The "database" block is intentionally compatible with
+# /main-srv/configs/postgres_config.yaml: the same loader can be reused there.
+# The password is read from AGENT_DB_PASSWORD (.env or environment).
+database:
+  host: "127.0.0.1"
+  port: 5432
+  dbname: "homeostatic_core_db"
+  user: "agent"
+  password_env: "AGENT_DB_PASSWORD"
+
+# Spec §10.3: while pgvector is disabled, migration V009 is skipped.
+pgvector:
+  enabled: false

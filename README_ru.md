@@ -218,7 +218,40 @@
 
 git clone https://github.com/your-org/homeostatic-core.git
 cd homeostatic-core
-pip install -e ".[dev]"
+pip install -e ".[dev,postgres]"
+
+
+### Локальный PostgreSQL
+
+Ядро хранит историю в PostgreSQL. Для локального запуска есть контейнер с pgvector:
+
+```bash
+cp .env.example .env          # установи AGENT_DB_PASSWORD равным паролю PostgreSQL
+docker compose --env-file .env -f configs/docker-compose.yaml up -d
+```
+
+Контейнер создаёт роль `agent` и БД `homeostatic_core_db`; пароль берётся из
+`AGENT_DB_PASSWORD` в `.env` (см. `configs/postgres_config.yaml`). При первом вызове
+`CoreDBManager().ensure_schema_ready()` ядро создаёт схемы `homeostatic_core` и
+`architect` и применяет миграции `HC_V001`–`HC_V011`. Миграция `V009` пропускается,
+пока `pgvector.enabled: false`.
+
+```python
+from db_manager.db_manager import CoreDBManager
+
+db = CoreDBManager()
+db.ensure_schema_ready()
+with db.connect() as conn:
+    ...
+```
+
+Живые тесты БД требуют запущенный PostgreSQL и **падают** (не пропускаются), если он
+недоступен. Тесты парсера `.env` работают offline:
+
+```bash
+python -m pytest tests/unit/test_db_manager.py -v   # 7 passed
+python -m pytest tests/ -q                          # 30 passed
+```
 
 
 ### Интеграция

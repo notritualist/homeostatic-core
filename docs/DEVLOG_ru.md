@@ -1,5 +1,16 @@
 # Журнал разработки (кратко)
 
+## 2026-12-12 — Фаза 0, этап 0.3 «Менеджер БД»
+
+- Общий слой PostgreSQL в `src/db_manager/`: `load_db_config`, `load_postgres_config`, `CoreDBManager`, `_read_dotenv`, `ensure_postgres_schema_ready`, `PGMigrationManager`.
+- Миграции `V001..V011`: все объекты через схемы, подробные комментарии таблиц/колонок, триггер `updated_at`, версии журнала `HC_V...`.
+- `V009` ставит pgvector в `public` и использует `halfvec(2560)`; пропускается при `pgvector.enabled: false`.
+- Добавлены `configs/postgres_config.yaml` с `password_env: AGENT_DB_PASSWORD`, `.env.example` и `configs/docker-compose.yaml`.
+- Добавлены `tests/unit/test_db_manager.py`: 4 живых теста PostgreSQL через `CoreDBManager` и 3 offline-теста парсера `.env`; DB-тесты падают при недоступной БД, без skip.
+- `pyproject.toml`: `db_manager*` включён в пакет, `*.sql` — package data.
+- Проверки: `pytest tests/unit/test_db_manager.py -v` → `7 passed`; `pytest tests/ -q` → `30 passed`.
+- Обновлены `docs/architect.md`, `docs/architect_ru.md`, `README.md`, `README_ru.md`, `docs/workbook/project.md`, `docs/workbook/speka.md`.
+
 ## 2026-12-12 — Замена драйвера PostgreSQL: psycopg2 → psycopg3
 
 `psycopg2 2.9.13` удалён из окружения, установлены `psycopg 3.3.10`, нативное расширение `psycopg-c 3.3.10` (`pip install "psycopg[c]"`) и `psycopg-pool 3.3.4` (ConnectionPool).
