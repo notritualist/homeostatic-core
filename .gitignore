@@ -37,3 +37,12 @@ Thumbs.db
 
 # Drivers
 drivers/
+
+# Python build/test artifacts
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
