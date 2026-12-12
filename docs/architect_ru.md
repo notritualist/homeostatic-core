@@ -1,43 +1,76 @@
 # Архитектура homeostatic-core
 
-Текущее состояние: Фаза 0, этап 0.6a — предполётная готовность субстрата: конфиг интероцепции `interoception_config.yaml` (servers/criticality/type_pattern/host/fallback), скрипт `check_substrate_availability.py` (ручной чек, не pytest) и `docs/hardware_requirements.md` (missing≠stale≠skipped, type_pattern по типу thermal-зоны). Пакет 0.1.0; логики контура пока нет.
+Текущее состояние: Фаза 0, этап 0.6 завершён — интероцепция: драйверы (thermal_zone/nvidia_smi/psutil/disk_await/http_probe/storage_health/process_uptime/instrumented), нормализация, менеджер (агрегация по активному подмножеству, fallback missing≠stale≠skipped, viability_margin §8.7), симулятор и монитор; 24 теста (98 всего, без БД). Пакет 0.1.0; логики контура (gains/modes/valence) пока нет.
 
 homeostatic-core/
-├── pyproject.toml                 # Метаданные пакета, setuptools src-layout, конфиг pytest
+├── pyproject.toml                 # Метаданные пакета, setuptools src-layout, pytest
+├── requirements.txt               # Пинованные зависимости рантайма (из .venv)
+├── requirements-dev.txt           # Dev/test пины (pytest, pytest-cov)
 ├── .env.example                   # Шаблон AGENT_DB_PASSWORD (.env в .gitignore)
-├── configs/
+├── .gitignore                     # Игнор сборки/тестов; /drivers/ = корневой jar-каталог
+├── README.md / README_ru.md       # README (EN / RU)
+├── LICENSE                        # PolyForm Noncommercial 1.0.0
+├── configs/                       # Инфраструктурные конфиги (DB/docker)
 │   ├── postgres_config.yaml       # database + password_env
 │   └── docker-compose.yaml        # Локальный контейнер pgvector/pgvector
+├── docs/
+│   ├── architect.md               # Архитектурное дерево (EN)
+│   ├── architect_ru.md            # Архитектурное дерево (RU)
+│   ├── hardware_requirements.md   # Требования к субстрату: датчики, modprobe, профили, fallback
+│   ├── CHANGELOG.md               # История изменений
+│   ├── DEVLOG.md / DEVLOG_ru.md   # Краткий журнал разработки (EN / RU)
+│   └── RELEASES.md                # Релизы
 ├── src/
 │   ├── db_manager/                # Общий слой PostgreSQL (переиспользуется main-srv)
 │   │   ├── __init__.py
-│   │   ├── db_manager.py          # load_db_config, CoreDBManager,
-│   │   │                          #   ensure_postgres_schema_ready
+│   │   ├── db_manager.py          # load_db_config, CoreDBManager, ensure_postgres_schema_ready
 │   │   └── migrations/
+│   │       ├── __init__.py
 │   │       ├── pg_migration_manager.py  # Журнал HC_V... и применение миграций
 │   │       └── V001..V011.sql           # Схема, комментарии, триггер, pgvector V009
 │   └── homeostatic_core/
 │       ├── __init__.py            # Точка входа пакета, экспортирует __version__ и типы
 │       ├── version.py             # Версия ядра 0.1.0 (синхронизирована с pyproject.toml)
-│       ├── types.py               # Типы данных: Action/Mode/Tier, StateVector h_t, GainVector g_t,
+│       ├── types.py               # Типы: Action/Mode/Tier, StateVector h_t, GainVector g_t,
 │       │                          #   Valence, PredictionError, CoreAction, Triplet, ShieldResult, SleepReport
 │       ├── errors.py              # Иерархия исключений: CoreError и наследники
-│       ├── state_store.py         # Append-only история версий h_t/g_t (0.4):
-│       │                          #   write/read/history/by_valence, prod-гвард rollback
-│       ├── genome_registry.py     # Read-only реестр генома (0.5): три Tier, dataclass-геттеры,
-│       │                          #   one-shot load_yaml/load_from_db, save_to_db в V002, validate()
-│       ├── invariants.py          # Безопасная проверка Tier 0 без eval (0.5): _OPS, check_all, is_viable
+│       ├── state_store.py         # Append-only история версий h_t/g_t (0.4)
+│       ├── genome_registry.py     # Read-only реестр генома (0.5): три Tier, геттеры, validate()
+│       ├── invariants.py          # Проверка Tier 0 без eval (0.5): _OPS, check_all, is_viable
 │       ├── configs/
 │       │   ├── genome.yaml        # Геном ядра: Tier 0/1/2 + ontogeny (дословно §10.2)
-│       │   └── interoception_config.yaml  # Датчики субстрата (0.6a): servers, criticality, type_pattern, fallback
-│       └── interoception/         # Реальные датчики субстрата (драйверы — этап 0.6b)
-│           └── drivers/           # Драйверы датчиков (заготовка, этап 0.6b)
-├── tests/unit/test_smoke.py       # Smoke-тест установки и импорта
-├── tests/unit/test_types.py       # 21 unit-тест типов: дефолты, сериализация, clamp, группы
-├── tests/unit/test_db_manager.py  # 4 живых теста PostgreSQL + 3 теста парсера .env
-├── tests/unit/test_state_store.py # 14 живых тестов PostgreSQL: запись/чтение, parent_id, rollback
-├── tests/unit/test_genome_registry.py # 30 тестов генома: YAML, Tier 0/2, PE, validation, roundtrip
-├── tests/unit/test_no_bio_names.py # AST-проверка правила имён (§0.4)
-├── scripts/
-│   └── check_substrate_availability.py  # Предполётный чек субстрата (0.6a; ручной, не pytest)
-└── docs/hardware_requirements.md  # Требования к субстрату (0.6a): датчики, modprobe, профили, fallback
+│       │   └── interoception_config.yaml  # Датчики (0.6): servers, criticality, type_pattern, fallback
+│       ├── interoception/         # Реальные датчики субстрата (0.6)
+│       │   ├── __init__.py        # Публичный API: normalize, InteroceptionManager, драйверы
+│       │   ├── manager.py         # InteroceptionManager: poll→normalize→aggregate→h_t, margin, time_fn
+│       │   ├── normalizer.py      # normalize() по §9.2
+│       │   └── drivers/
+│       │       ├── __init__.py    # build_default_drivers(), DRIVER_NAMES, DRIVERS
+│       │       ├── base.py        # SensorReading, BaseDriver
+│       │       ├── thermal_zone.py     # CPU temp по type_pattern (re.fullmatch)
+│       │       ├── nvidia_smi.py       # GPU: query/denominator_query (which/run инъектируются)
+│       │       ├── psutil_driver.py    # cpu_percent / virtual_memory / disk_usage
+│       │       ├── disk_await.py       # await по ДЕЛЬТЕ /sys/block/<dev>/stat
+│       │       ├── http_probe.py       # latency до health (endpoint null → missing)
+│       │       ├── storage_health.py   # storage_risk (заглушка 0.0 до 0.10b)
+│       │       ├── process_uptime.py   # restart_pressure = uptime / interval
+│       │       └── instrumented.py     # model_latency (llm_bridge, missing на 0.6b)
+│       └── debug/                 # Отладочные помощники (не в prod)
+│           ├── __init__.py
+│           └── substrate_simulator.py  # SubstrateSimulator: 7 сценариев + фейковые драйверы
+├── tests/
+│   ├── __init__.py
+│   └── unit/
+│       ├── __init__.py
+│       ├── test_smoke.py               # Smoke: установка и импорт
+│       ├── test_types.py               # 21 тест типов: дефолты, сериализация, clamp, группы
+│       ├── test_db_manager.py          # 4 живых теста PostgreSQL + 3 теста парсера .env
+│       ├── test_state_store.py         # 14 живых тестов PostgreSQL: запись/чтение, rollback
+│       ├── test_genome_registry.py     # 30 тестов генома: YAML, Tier 0/2, validate, roundtrip
+│       ├── test_no_bio_names.py        # AST-проверка правила имён (§0.4)
+│       └── test_interoception.py       # 24 item (17 функций + 7 сценариев), без БД
+└── scripts/
+    ├── check_substrate_availability.py  # Предполётный чек субстрата (0.6a; ручной, не pytest)
+    └── monitor_interoception.py         # Живой монитор интероцепции (0.6b, реальное железо)
+
+Личные каталоги (`docs/workbook/`, `ideas/`, `tasks/`, `interesting/`) и `.clinerules` — в `.gitignore`; в дерево и в пакет не входят. Спецификация `docs/workbook/speka.md` — локальная (личный workbook), не коммитится.

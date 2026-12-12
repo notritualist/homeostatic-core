@@ -1,5 +1,17 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — Фаза 0, этап 0.6b «Драйверы интероцепции»
+
+- Добавлены драйверы `interoception/drivers/`: base + thermal_zone (type_pattern/fullmatch), nvidia_smi (инъекция which/run), psutil, disk_await (ДЕЛЬТА между poll'ами), http_probe (endpoint null→missing), storage_health (заглушка 0.0), process_uptime, instrumented (missing на 0.6b) + реестр `build_default_drivers()`.
+- `interoception/normalizer.py` — `normalize()` по §9.2 (канон).
+- `interoception/manager.py` — `InteroceptionManager`: агрегация по активному подмножеству (max/weighted_mean), fallback missing/error/skipped/None→hold_last, stale→assume_danger, `viability_margin` (§8.7), перезапись `h.intero_*`; `time_fn` инжектируется (stale-тесты без sleep).
+- `debug/substrate_simulator.py` — `SubstrateSimulator` (7 сценариев) + `drivers()`.
+- `scripts/monitor_interoception.py` — живой монитор реального железа.
+- `tests/unit/test_interoception.py` — 17 функций → 24 item (симулятор параметризован по 7), без БД. Переименован `test_missing_sensor_hold_last`; добавлен `test_disk_await_first_poll_hold_last`.
+- Спека (Этап 0.6) и `hardware_requirements.md` §5.4 обновлены: дельта disk_await, time_fn, параметризация симулятора.
+- Проверки: `pytest tests/unit/test_interoception.py` → 24 passed; `pytest tests/` → 98 passed; `monitor_interoception.py --once` → cpu_temp 0.40, disk_io hold_last, margin 1.0.
+
+
 ## 2026-12-13 — Фаза 0, этап 0.6a «Субстрат: документация + предполётный чек»
 
 - 0.6 разбит на 0.6a (документация + конфиг + чек) и 0.6b (драйверы + нормализация + тесты). Доступность датчиков — предусловие агентности, а не удобство.

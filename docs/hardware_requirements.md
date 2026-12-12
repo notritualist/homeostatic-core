@@ -246,7 +246,7 @@ not deployed`; итог — `Ready for Phase 0`. Расхождения `STATUS`
 
 ### §5.4. disk_io, disk_space, net_latency, storage_risk, restart_pressure
 
-- `intero_disk_io` — из `/sys/block/<dev>/stat` (await = (read_ticks+write_ticks)/(read_ios+write_ios)).
+- `intero_disk_io` — из `/sys/block/<dev>/stat` по **ДЕЛЬТЕ** между poll'ами (счётчики накопительные с момента загрузки): `await = (Δread_ticks+Δwrite_ticks)/(Δread_ios+Δwrite_ios)`. Первый poll → дельты нет → `(None,"ok")` → `hold_last` (не «всё время с загрузки»).
 - `intero_disk_space` — `psutil.disk_usage("/")`.
 - `intero_net_latency` — HTTP-probe до health-эндпоинта LLM; `endpoint: null` пока LLM нет.
 - `intero_storage_risk` — на 0.6a ЗАГЛУШКА (см. §5.5).

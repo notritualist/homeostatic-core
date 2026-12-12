@@ -1,0 +1,9 @@
+# /requirements.txt
+# Пинованные зависимости рантайма для воспроизводимости.
+# Источник истины — pyproject.toml ([project].dependencies + extra "postgres").
+# Здесь — уже установленные в .venv версии; удобно для деплоя/main-srv и CI.
+# Установка: pip install -r requirements.txt
+PyYAML==6.0.4
+psutil==7.2.2
+psycopg[c]==3.3.10
+psycopg-pool==3.3.4

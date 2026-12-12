@@ -1,5 +1,17 @@
 # Development Log (Summary)
 
+## 2026-12-13 — Phase 0, Stage 0.6b "Interoception drivers"
+
+- Added drivers in `interoception/drivers/`: base + thermal_zone (type_pattern/fullmatch), nvidia_smi (which/run injection), psutil, disk_await (DELTA between polls), http_probe (endpoint null→missing), storage_health (0.0 stub), process_uptime, instrumented (missing on 0.6b) + `build_default_drivers()` registry.
+- `interoception/normalizer.py` — `normalize()` per §9.2 (canonical).
+- `interoception/manager.py` — `InteroceptionManager`: aggregation over the active subset (max/weighted_mean), fallback missing/error/skipped/None→hold_last, stale→assume_danger, `viability_margin` (§8.7), overwrites `h.intero_*`; `time_fn` injectable (stale tests without sleep).
+- `debug/substrate_simulator.py` — `SubstrateSimulator` (7 scenarios) + `drivers()`.
+- `scripts/monitor_interoception.py` — live monitor on real substrate.
+- `tests/unit/test_interoception.py` — 17 functions → 24 items (simulator parametrized over 7), DB-free. Renamed `test_missing_sensor_hold_last`; added `test_disk_await_first_poll_hold_last`.
+- Spec (Stage 0.6) and `hardware_requirements.md` §5.4 updated: disk_await delta, time_fn, simulator parametrization.
+- Verifications: `pytest tests/unit/test_interoception.py` → 24 passed; `pytest tests/` → 98 passed; `monitor_interoception.py --once` → cpu_temp 0.40, disk_io hold_last, margin 1.0.
+
+
 ## 2026-12-13 — Phase 0, Stage 0.6a "Substrate: docs + pre-flight check"
 
 - Split 0.6 into 0.6a (docs + config + check) and 0.6b (drivers + normalizer + tests). Sensor availability is a precondition for agency, not a dev convenience.

@@ -35,8 +35,8 @@ Thumbs.db
 *.tmp
 *.temp
 
-# Drivers
-drivers/
+# Drivers (root-only: local PostgreSQL JDBC jar dir; NOT package driver modules)
+/drivers/
 
 # Python build/test artifacts
 build/
