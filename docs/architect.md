@@ -1,6 +1,6 @@
 # homeostatic-core architecture
 
-Current state: Phase 0, stage 0.3 — PostgreSQL database manager (package version 0.1.0). No loop logic yet.
+Current state: Phase 0, stage 0.4 — PostgreSQL database manager and append-only state history (package version 0.1.0). No loop logic yet.
 
 homeostatic-core/
 ├── pyproject.toml                 # Package metadata, setuptools src-layout, pytest config
@@ -22,10 +22,13 @@ homeostatic-core/
 │       ├── types.py               # Data types: Action/Mode/Tier, StateVector h_t, GainVector g_t,
 │       │                          #   Valence, PredictionError, CoreAction, Triplet, ShieldResult, SleepReport
 │       ├── errors.py              # Exception hierarchy: CoreError and descendants
+│       ├── state_store.py         # Append-only state history h_t/g_t (stage 0.4):
+│       │                          #   write/read/history/by_valence, production rollback guard
 │       └── interoception/         # Real substrate sensors (placeholder, stage 0.6)
 │           └── drivers/           # Sensor drivers (placeholder, stage 0.6)
 ├── tests/unit/test_smoke.py       # Installation and import smoke test
 ├── tests/unit/test_types.py       # 21 unit tests for the data types
 ├── tests/unit/test_db_manager.py  # 4 live PostgreSQL + 3 .env parser tests
+├── tests/unit/test_state_store.py # 14 live PostgreSQL tests: write/read, parent chain, rollback
 ├── tests/unit/test_no_bio_names.py # AST guard for the naming rule (§0.4)
 └── scripts/                       # Operational scripts (populated later)

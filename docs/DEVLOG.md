@@ -1,5 +1,15 @@
 # Development Log (Summary)
 
+## 2026-12-12 — Phase 0, Stage 0.4 "State store"
+
+- Added `src/homeostatic_core/state_store.py`: `StateRecord` and `StateStore` — an append-only history of `hc_state_versions` (`write`, `read_latest`, `read_full_latest`, `read_at`, `history`, `by_valence`, `count`, `rollback`).
+- `write` stores `tick/h/g/F_t/valence/mode/pe_user/pe_world/event_type/metadata`; on the normal path `parent_id` is built by an atomic subquery inside `INSERT`, and an optional explicit `parent_id` is used by rollback.
+- `rollback`: in production raises `ReadOnlyError("rollback forbidden in production: history is irreversible")`; in debug it is an append-only rollback (new record with `event_type="rollback"`, `tick=tip.tick+1`, `parent_id=tip.id`, `metadata={"rolled_back_to", "previous_tip"}`), no history row is deleted or modified.
+- `_row_to_record` assembles `Valence` (scalar+label) and `PredictionError` (pe_user+pe_world) from separate columns; `by_valence` compares the string label value.
+- Tests: `tests/unit/test_state_store.py` — 14 live PostgreSQL tests (fixtures `store_prod`/`store_debug`, table cleanup via `TRUNCATE ... RESTART IDENTITY`).
+- Spec §0.5 now documents the debug rollback mechanism; updated `docs/architect.md`, `docs/architect_ru.md`, `docs/workbook/project.md`, `docs/workbook/speka.md`.
+- Verifications: `pytest tests/unit/test_state_store.py -v` → `14 passed`; `pytest tests/ -q` → `44 passed`.
+
 ## 2026-12-12 — Phase 0, Stage 0.3 "Database manager"
 
 - Added the shared PostgreSQL layer in `src/db_manager/`: `load_db_config`, `load_postgres_config`, `CoreDBManager`, `_read_dotenv`, `ensure_postgres_schema_ready`, and `PGMigrationManager`.
