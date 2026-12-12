@@ -1,6 +1,6 @@
 # Архитектура homeostatic-core
 
-Текущее состояние: Фаза 0, этап 0.5 — read-only геном (Tier 0/1/2), инварианты без eval и append-only история состояния (версия пакета 0.1.0). Логики контура пока нет.
+Текущее состояние: Фаза 0, этап 0.6a — предполётная готовность субстрата: конфиг интероцепции `interoception_config.yaml` (servers/criticality/type_pattern/host/fallback), скрипт `check_substrate_availability.py` (ручной чек, не pytest) и `docs/hardware_requirements.md` (missing≠stale≠skipped, type_pattern по типу thermal-зоны). Пакет 0.1.0; логики контура пока нет.
 
 homeostatic-core/
 ├── pyproject.toml                 # Метаданные пакета, setuptools src-layout, конфиг pytest
@@ -28,13 +28,16 @@ homeostatic-core/
 │       │                          #   one-shot load_yaml/load_from_db, save_to_db в V002, validate()
 │       ├── invariants.py          # Безопасная проверка Tier 0 без eval (0.5): _OPS, check_all, is_viable
 │       ├── configs/
-│       │   └── genome.yaml        # Геном ядра: Tier 0/1/2 + ontogeny (дословно §10.2)
-│       └── interoception/         # Реальные датчики субстрата (заготовка, этап 0.6)
-│           └── drivers/           # Драйверы датчиков (заготовка, этап 0.6)
+│       │   ├── genome.yaml        # Геном ядра: Tier 0/1/2 + ontogeny (дословно §10.2)
+│       │   └── interoception_config.yaml  # Датчики субстрата (0.6a): servers, criticality, type_pattern, fallback
+│       └── interoception/         # Реальные датчики субстрата (драйверы — этап 0.6b)
+│           └── drivers/           # Драйверы датчиков (заготовка, этап 0.6b)
 ├── tests/unit/test_smoke.py       # Smoke-тест установки и импорта
 ├── tests/unit/test_types.py       # 21 unit-тест типов: дефолты, сериализация, clamp, группы
 ├── tests/unit/test_db_manager.py  # 4 живых теста PostgreSQL + 3 теста парсера .env
 ├── tests/unit/test_state_store.py # 14 живых тестов PostgreSQL: запись/чтение, parent_id, rollback
 ├── tests/unit/test_genome_registry.py # 30 тестов генома: YAML, Tier 0/2, PE, validation, roundtrip
 ├── tests/unit/test_no_bio_names.py # AST-проверка правила имён (§0.4)
-└── scripts/                       # Рабочие скрипты (появятся позже)
+├── scripts/
+│   └── check_substrate_availability.py  # Предполётный чек субстрата (0.6a; ручной, не pytest)
+└── docs/hardware_requirements.md  # Требования к субстрату (0.6a): датчики, modprobe, профили, fallback

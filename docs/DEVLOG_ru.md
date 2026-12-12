@@ -1,5 +1,17 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — Фаза 0, этап 0.6a «Субстрат: документация + предполётный чек»
+
+- 0.6 разбит на 0.6a (документация + конфиг + чек) и 0.6b (драйверы + нормализация + тесты). Доступность датчиков — предусловие агентности, а не удобство.
+- Добавлен `docs/hardware_requirements.md`: платформа (Debian x86-64 bare metal), minimum substrate (psutil), Debian recipe + modprobe, профили (вкл. реальный), §5.5 решения, §5.6 `missing≠stale≠skipped`, §5.7 топологии, §6 агентность↔субстрат.
+- Добавлен `scripts/check_substrate_availability.py` (ручной чек, НЕ pytest): virt-детект, проба по (server, sensor), колонки STATUS/VALUE/NORM/CRITICALITY/EFFECTIVE, агрегированный вердикт; exit 0=ready / 1=PROTECTION.
+- Добавлен `src/homeostatic_core/configs/interoception_config.yaml`: multi-server, `criticality`, `type_pattern` (re.fullmatch), `host`, `enabled`, `endpoint: null`, `model_latency` на gpu-srv, `fallback`.
+- Решения: `power_draw` = только GPU (intel-rapl `energy_uj` — другая физика/wrap-around, отдельный сенсор в 0.7+); `storage_risk` = 0.0 заглушка (0.10b); условная критичность (нет enabled-носителя → skipped/hold_last, не PROTECTION).
+- Спека: §0.1 платформа, §9.1 T1/T2/T3, §9.2 агрегация по активному подмножеству, §9.4 конфиг+семантика, ЧАСТЬ XI 6a/6b, §10.1 дерево.
+- Обновлены `docs/architect.md`, `docs/architect_ru.md`, `docs/workbook/project.md`.
+- Проверки: `check_substrate_availability.py` → `Ready for Phase 0` (bare metal; `cpu_temp` из `thermal_zone2:x86_pkg_temp`; gpu-srv skipped); `pytest tests/ -q` → `74 passed` (код пакета не менялся).
+
+
 ## 2026-12-12 — Фаза 0, этап 0.5 «Genome Registry + инварианты»
 
 - Добавлен `src/homeostatic_core/configs/genome.yaml` — геном ядра дословно по §10.2 (проверено `diff` со спекой). Конфиги ядра перенесены внутрь пакета; корневой `configs/` остаётся для DB/docker.

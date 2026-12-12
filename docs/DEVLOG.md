@@ -1,5 +1,17 @@
 # Development Log (Summary)
 
+## 2026-12-13 — Phase 0, Stage 0.6a "Substrate: docs + pre-flight check"
+
+- Split 0.6 into 0.6a (docs + config + check) and 0.6b (drivers + normalizer + tests). Sensor availability is a precondition for agency, not a dev convenience.
+- Added `docs/hardware_requirements.md`: platform (Debian x86-64 bare metal), minimum viable substrate (psutil), Debian recipe + modprobe, profiles (incl. the real one), §5.5 decisions, §5.6 `missing≠stale≠skipped`, §5.7 topologies, §6 agency↔substrate.
+- Added `scripts/check_substrate_availability.py` (manual check, NOT pytest): virt detection, per-(server, sensor) probe, columns STATUS/VALUE/NORM/CRITICALITY/EFFECTIVE, aggregated verdict; exit 0=ready / 1=PROTECTION.
+- Added `src/homeostatic_core/configs/interoception_config.yaml`: multi-server, `criticality`, `type_pattern` (re.fullmatch), `host`, `enabled`, `endpoint: null`, `model_latency` on gpu-srv, `fallback`.
+- Decisions: `power_draw` = GPU only (intel-rapl `energy_uj` is different physics/wrap-around; separate sensor in 0.7+); `storage_risk` = 0.0 stub (0.10b); conditional criticality (no enabled carrier → skipped/hold_last, not PROTECTION).
+- Spec: §0.1 platform, §9.1 T1/T2/T3, §9.2 aggregation over the active subset, §9.4 config + semantics, Part XI 6a/6b, §10.1 tree.
+- Updated `docs/architect.md`, `docs/architect_ru.md`, `docs/workbook/project.md`.
+- Verifications: `check_substrate_availability.py` → `Ready for Phase 0` (bare metal; `cpu_temp` from `thermal_zone2:x86_pkg_temp`; gpu-srv skipped); `pytest tests/ -q` → `74 passed` (package code unchanged).
+
+
 ## 2026-12-12 — Phase 0, Stage 0.5 "Genome registry + invariants"
 
 - Added `src/homeostatic_core/configs/genome.yaml` — the core genome verbatim from §10.2 (verified with `diff` against the spec). Core configs now live inside the package; the root `configs/` keeps DB/docker files only.

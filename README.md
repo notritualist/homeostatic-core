@@ -145,6 +145,8 @@ Violation of an invariant is not a penalty in a reward function. It is a **prohi
 
 For cluster configurations, the aggregation formula is extensible: adding a server adds a member to the sum, without changing the logic. The agent feels the entire cluster as its body.
 
+Sensor availability is a **precondition** for agency: a missing sensor falls back to `hold_last` (not a threat), while a sensor that stalls mid-run becomes a threat. See [`docs/hardware_requirements.md`](docs/hardware_requirements.md).
+
 ### Co-regulation: The Dyad
 
 The agent is not born autonomous. It is **half of a dyad** with a co-regulator (a user, another agent). Separation causes distress. Contact restores. Gradually, regulation is internalized — the system learns to regulate on its own what the partner used to regulate.
@@ -220,6 +222,8 @@ git clone https://github.com/your-org/homeostatic-core.git
 cd homeostatic-core
 pip install -e ".[dev,postgres]"
 
+
+> **Target platform:** Debian x86-64 (amd64) bare metal with PostgreSQL 16+. The core reads *real* substrate sensors; running in a VM/container is fine for development/CI but interoception will not reflect real stakes there. Before the first run on a new machine, run `python scripts/check_substrate_availability.py` (see [`docs/hardware_requirements.md`](docs/hardware_requirements.md)).
 
 ### Local PostgreSQL
 

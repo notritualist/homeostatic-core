@@ -1,0 +1,139 @@
+# /src/homeostatic_core/configs/interoception_config.yaml
+#
+# Конфигурация интероцепции — реальных датчиков субстрата.
+# Источник полей группы A вектора состояния h_t (§3) и вход для цепочки
+# intero_* → viability_margin → threat_gain → mode (§4.2, §8.7, §6).
+# Это конфиг ядра: лежит рядом с genome.yaml внутри пакета, а не в корневом
+# configs/ (там только DB/docker). См. docs/workbook/project.md, этап 0.5.
+#
+# Целевая платформа — Debian x86-64 bare metal (docs/hardware_requirements.md).
+# В VM/контейнере часть датчиков физически недоступна; тогда сенсор получает
+# статус missing/error/skipped и «держит последнее» (hold_last 0.0), а НЕ
+# уходит в вечную защиту. Отказ датчика во время работы (stale) — наоборот,
+# трактуется как угроза (assume_danger). См. блок fallback в конце файла.
+#
+# Поля сенсора:
+#   key         — имя поля h_t (intero_*), ровно как в types.StateVector;
+#   driver      — драйвер чтения (thermal_zone, nvidia_smi, psutil, ...);
+#   criticality — critical | important | diagnostic. ДОКУМЕНТАЛЬНАЯ метка:
+#                 влияет на отчёт и предполётный чек, но НЕ на формулы контура;
+#   safe_max    — верх идеальной зоны (norm = 0.5);
+#   danger_max  — граница опасности (norm = 1.0), выше — нарушение Tier 0;
+#   aggregate   — max | weighted_mean (объединение значений с нескольких серверов);
+#   poll_ms     — желаемый интервал опроса.
+#
+# Семантика доступности (важно, см. docs/hardware_requirements.md §5.6):
+#   missing — датчик физически отсутствует → hold_last (0.0), НЕ danger;
+#   stale   — датчик был, но молчит дольше stale_after_ms → assume_danger;
+#   error   — драйвер бросил исключение → hold_last + WARNING;
+#   skipped — сенсор не сконфигурирован ни на одном enabled-сервере →
+#             hold_last (0.0), НЕ danger (например, gpu_* без GPU-сервера).
+# «Нет данных» (missing/error/skipped) ≠ «датчик отказал» (stale).
+
+version: 1
+
+servers:
+  # main-srv — «мозг»: CPU, RAM, диск, сеть, целостность хранилища.
+  # На 0.6a это единственный развёрнутый узел (топология T1).
+  # host 127.0.0.1 = локальная машина; чек-скрипт считает такой сервер локальным.
+  - name: "main-srv"
+    role: "brain"
+    weight: 1.0
+    enabled: true
+    host: "127.0.0.1"
+    sensors:
+      # Температура CPU — по ТИПУ thermal-зоны, а не по номеру.
+      # type_pattern — регулярное выражение, применяется к содержимому
+      # /sys/class/thermal/thermal_zoneN/type через re.fullmatch.
+      # "x86_pkg_temp" (Intel) и "k10temp" (AMD) — точные имена зон CPU.
+      # acpitz (чипсет) и iwlwifi (Wi-Fi) под шаблон НЕ попадают.
+      # scale 0.001 — файл отдаёт миллиградусы, переводим в °C.
+      - {key: intero_cpu_temp, driver: thermal_zone, type_pattern: "x86_pkg_temp|k10temp",
+         scale: 0.001, safe_max: 70, danger_max: 90, criticality: critical,
+         aggregate: max, poll_ms: 1000}
+      # Загрузка CPU (psutil — стабильно везде, включая VM).
+      - {key: intero_cpu_load, driver: psutil, method: cpu_percent,
+         safe_max: 80, danger_max: 97, criticality: important,
+         aggregate: weighted_mean, poll_ms: 1000}
+      # Давление на RAM: OOM хоста убивает весь контур.
+      - {key: intero_ram_pressure, driver: psutil, method: virtual_memory, field: percent,
+         safe_max: 80, danger_max: 95, criticality: critical,
+         aggregate: max, poll_ms: 1000}
+      # Свободное место на корне: при заполнении БД перестаёт писать → рвётся история.
+      - {key: intero_disk_space, driver: psutil, method: disk_usage, path: /, field: percent,
+         safe_max: 85, danger_max: 95, criticality: critical,
+         aggregate: max, poll_ms: 60000}
+      # Задержка ввода-вывода диска (по /sys/block/<dev>/stat; await — приближение).
+      - {key: intero_disk_io, driver: disk_await, device: auto,
+         safe_max: 20, danger_max: 100, criticality: important,
+         aggregate: max, poll_ms: 10000}
+      # Сетевая задержка до LLM/health-эндпоинта.
+      # endpoint: null — LLM ещё не развёрнут → missing → hold_last 0.0.
+      # Когда LLM появится, задать endpoint и пороги по топологии (§5.5):
+      # loopback 0.1/1.0; LAN 0.01/0.5; WAN 0.1/2.0.
+      - {key: intero_net_latency, driver: http_probe,
+         endpoint: null, timeout_s: 5,
+         safe_max: 0.1, danger_max: 1.0, criticality: diagnostic,
+         aggregate: max, poll_ms: 10000}
+      # Риск целостности хранилища. На 0.6a — ЗАГЛУШКА (все проверки = 0.0, «здорово»).
+      # Реальные wal_lag/checksum_sample/write_probe — этап 0.10b (требуют БД).
+      # Не тянуть PostgreSQL в тесты 0.6b.
+      - {key: intero_storage_risk, driver: storage_health,
+         checks: [wal_lag, checksum_sample, write_probe],
+         safe_max: 0.1, danger_max: 0.3, criticality: critical,
+         aggregate: max, poll_ms: 300000}
+      # «Давление перезапуска»: uptime / restart_interval_s. Это СЧЁТЧИК, не датчик.
+      # Помечен diagnostic: отражает эвристику, а не реальную ставку субстрата.
+      - {key: intero_restart_pressure, driver: process_uptime, restart_interval_s: 86400,
+         safe_max: 0.8, danger_max: 1.0, criticality: diagnostic,
+         aggregate: max, poll_ms: 60000}
+
+# ---------------------------------------------------------------------------
+# gpu-srv — вычислительный узел с GPU и LLM. Пока НЕ развёрнут.
+# enabled: false = «запланирован, не развёрнут»: его сенсоры не читаются и не
+# участвуют в агрегации (skipped → hold_last 0.0), а не дают danger.
+# Когда появится машина с GPU и LLM — поставить enabled: true и host в адрес.
+# Это демонстрация топологии T2 (brain отдельно от compute); формула
+# агрегации при этом не меняется (§9.1). Добавление vector-srv/voice-srv —
+# та же схема: отдельный элемент servers: с host/enabled/role/sensors (§5.7).
+# ---------------------------------------------------------------------------
+  - name: "gpu-srv"
+    role: "gpu"
+    weight: 1.0
+    enabled: false
+    host: "gpu-srv.local"
+    sensors:
+      - {key: intero_gpu_temp, driver: nvidia_smi, query: temperature.gpu,
+         safe_max: 80, danger_max: 92, criticality: critical,
+         aggregate: max, poll_ms: 1000}
+      - {key: intero_gpu_load, driver: nvidia_smi, query: utilization.gpu,
+         safe_max: 85, danger_max: 98, criticality: important,
+         aggregate: weighted_mean, poll_ms: 1000}
+      - {key: intero_gpu_mem, driver: nvidia_smi, query: memory.used,
+         denominator_query: memory.total, safe_max: 0.85, danger_max: 0.95, criticality: critical,
+         aggregate: max, poll_ms: 1000}
+      # power_draw = ТОЛЬКО GPU (мгновенная мощность, ватт/ватт).
+      # intel-rapl сюда НЕ подмешивается: energy_uj — накопленная энергия
+      # (иная физика и единицы, к тому же счётчик с wrap-around). CPU-power —
+      # отдельный сенсор intero_cpu_power_draw в 0.7+, если понадобится (§5.5).
+      - {key: intero_power_draw, driver: nvidia_smi, query: power.draw,
+         denominator_query: power.limit, safe_max: 0.85, danger_max: 0.98, criticality: diagnostic,
+         aggregate: max, poll_ms: 5000}
+      # Задержка LLM-вызова. Живёт там, где LLM (роль gpu/brain). Пока gpu-srv
+      # disabled — сенсор skipped → hold_last 0.0 (LLM на 0.6 ещё нет).
+      # При развёртывании LLM: gpu-srv.enabled: true → сенсор даёт реальные значения.
+      - {key: intero_model_latency, driver: instrumented, source: llm_bridge,
+         safe_max: 2.0, danger_max: 10.0, criticality: critical,
+         aggregate: max, poll_ms: 0}
+
+# ---------------------------------------------------------------------------
+# Политика заполнения при отсутствии данных (§9.4).
+#   missing_sensor: hold_last   — нет значения → держим последнее (старт 0.0);
+#   stale_after_ms: 30000       — сколько показание считается «свежим»;
+#   on_stale: assume_danger     — датчик был и замолчал → считаем опасность.
+# Разница missing vs stale принципиальна (см. шапку файла).
+# ---------------------------------------------------------------------------
+fallback:
+  missing_sensor: hold_last
+  stale_after_ms: 30000
+  on_stale: assume_danger
