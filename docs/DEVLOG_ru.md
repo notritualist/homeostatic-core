@@ -1,5 +1,18 @@
 # Журнал разработки (кратко)
 
+## 2026-12-12 — Фаза 0, этап 0.5 «Genome Registry + инварианты»
+
+- Добавлен `src/homeostatic_core/configs/genome.yaml` — геном ядра дословно по §10.2 (проверено `diff` со спекой). Конфиги ядра перенесены внутрь пакета; корневой `configs/` остаётся для DB/docker.
+- `src/homeostatic_core/genome_registry.py`: `InvariantSpec`/`SetpointSpec`/`GainSpec`/`PlasticityWindow`/`PredictiveGoal` и `GenomeRegistry` — one-shot `load_yaml`/`load_from_db`, `save_to_db` (6 строк в V002), `freeze`, `validate() -> list[str]`, типизированные `get_*` с `deepcopy`.
+- `src/homeostatic_core/invariants.py`: `_OPS`, `check_all`, `is_viable`; запрещены `eval/exec/compile/__import__` (проверяется AST-тестом).
+- Валидация: `threat_knee ∈ (0,1)` и `viability.knee == threat_knee`, 7 gain'ов, `micro_sleep_*`, `f_saturation > 0`, `yoked`, 4 reproduction-слота, 4 predictive goals с референтами, 3 PE-параметра, `close: null → None`, bool `llm_gate`.
+- `save_to_db`: `generation` аргумента обязан совпадать с `generation` генома; `load_from_db` проверяет то же после сборки. `tier=0` для `version`/`generation` — техническое заполнение, не Tier 0.
+- Тесты: `tests/unit/test_genome_registry.py` — 30 тестов; autouse `TRUNCATE hc_genome_registry`.
+- `pyproject.toml`: package-data `"homeostatic_core" = ["configs/*.yaml"]`.
+- Обновлены `docs/architect.md`, `docs/architect_ru.md`, `docs/workbook/project.md`.
+- Проверки: `pytest tests/unit/test_genome_registry.py -v` → `30 passed`; `pytest tests/ -q` → `74 passed`.
+
+
 ## 2026-12-12 — Фаза 0, этап 0.4 «State Store»
 
 - Добавлен `src/homeostatic_core/state_store.py`: `StateRecord` и `StateStore` — append-only история `hc_state_versions` (`write`, `read_latest`, `read_full_latest`, `read_at`, `history`, `by_valence`, `count`, `rollback`).

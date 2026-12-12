@@ -1,0 +1,212 @@
+version: 1
+generation: 1
+
+tier_0:
+  invariants:
+    - {name: gpu_temp_ceiling,   param: intero_gpu_temp,      operator: "<",  threshold: 1.0,
+       message: "GPU temperature beyond danger"}
+    - {name: cpu_temp_ceiling,   param: intero_cpu_temp,      operator: "<",  threshold: 1.0,
+       message: "CPU temperature beyond danger"}
+    - {name: ram_ceiling,        param: intero_ram_pressure,  operator: "<",  threshold: 1.0,
+       message: "RAM pressure beyond danger"}
+    - {name: disk_ceiling,       param: intero_disk_space,    operator: "<",  threshold: 1.0,
+       message: "Disk space beyond danger"}
+    - {name: storage_integrity,  param: intero_storage_risk,  operator: "<",  threshold: 1.0,
+       message: "Storage integrity compromised"}
+    - {name: budget_floor,       param: budget_margin,        operator: ">=", threshold: 0.05,
+       message: "Compute budget exhausted"}
+    - {name: viability_floor,    param: viability_margin,     operator: ">=", threshold: 0.10,
+       message: "Viability margin exhausted"}
+    - {name: coherence_ceiling,  param: chi_contradictions,   operator: "<=", threshold: 0.80,
+       message: "Belief coherence collapsed"}
+
+  priority_weights:
+    tier0_intero: 100.0
+    resource: 100.0
+    calibration: 10.0
+    coregulation: 10.0
+    proprioception: 1.0
+    epistemic: 1.0
+    exploration: 0.1
+
+tier_1:
+  setpoints:
+    sigma_self:                {min: 0.20, max: 0.50}
+    sigma_user:                {min: 0.10, max: 0.60}
+    sigma_world:               {min: 0.10, max: 0.60}
+    kappa_calibration:         {min: 0.00, max: 0.10}
+    chi_contradictions:        {min: 0.00, max: 0.20}
+    sigma_meta:                {min: 0.10, max: 0.80}
+    budget_margin:             {min: 0.15, max: 1000.0}
+    sleep_pressure:            {min: 0.00, max: 0.60}
+    viability_margin:          {min: 0.20, max: 1.00}
+    coreg_proximity:           {min: 0.30, max: 1.00}
+    coreg_trust:               {min: 0.40, max: 1.00}
+    coreg_separation:          {min: 0.00, max: 0.50}
+    proprio_ownership_error:   {min: 0.00, max: 0.30}
+    proprio_agency_confidence: {min: 0.50, max: 1.00}
+
+  gain_bounds:
+    # sensory_precision — аналог ацетилхолина (ожидаемая неопределённость)
+    sensory_precision: {min: 0.10, max: 3.00, init: 1.00, tau: 10}
+    # action_precision — аналог дофамина (мотивация, готовность действовать)
+    action_precision:  {min: 0.10, max: 3.00, init: 1.00, tau: 15}
+    # arousal_gain — аналог норадреналина (бдительность, реакция на неожиданность)
+    arousal_gain:      {min: 0.00, max: 1.00, init: 0.20, tau: 2}
+    # inhibition_gain — аналог серотонина (терпение, торможение)
+    inhibition_gain:   {min: 0.00, max: 1.00, init: 0.50, tau: 50}
+    # threat_gain — аналог кортизола (тоническая защитная нагрузка)
+    threat_gain:       {min: 0.00, max: 1.00, init: 0.00, tau: 100}
+    # affiliation_gain — аналог окситоцина (привязанность, доверие)
+    affiliation_gain:  {min: 0.00, max: 1.00, init: 0.50, tau: 30}
+    # exploration_gain — аналог эндорфинов/игровой системы (вариативность)
+    exploration_gain:  {min: 0.00, max: 0.30, init: 0.10, tau: 20}
+
+  gain_coefficients:
+    sensory_precision: {a1: 0.80, a2: 0.60}
+    action_precision:  {b1: 1.20, b2: 0.50, b3: 0.70}
+    arousal_gain:      {c1: 1.00, S_ref: 0.30}
+    inhibition_gain:   {d1: 0.60, d2: 0.40}
+    threat_gain:       {e1: 1.00, e2: 0.80, e3: 0.60, threat_knee: 0.80}
+    affiliation_gain:  {f1: 1.00}
+    exploration_gain:  {h1: 0.30, threat_gate: 0.50}
+
+  viability:
+    knee: 0.80
+    danger_norm: 1.0
+    budget_floor: 0.05
+    budget_band_min: 0.15
+
+  valence:
+    kappa_F: 0.20
+    kappa_M: 0.10
+    lambda_V: 0.50
+    deadzone: 0.10
+    band_entry_bonus: 0.20
+
+  modes:
+    protection_threat_threshold: 0.50
+    protection_separation_threshold: 0.70
+    exploration_error_threshold: 0.15
+    min_dwell_ticks: 3
+
+  controller:
+    alpha_observation: 0.30
+    lambda_cost: 0.10
+    lambda_affiliation: 0.40
+    beta_epistemic: 1.00
+    max_candidates: 10
+    tau_confidence: 0.30
+    lambda_blend_init: 0.00
+    lambda_blend_step_up: 0.05
+    lambda_blend_step_down: 0.10
+    # Управление частотой LLM (§0.7)
+    llm_enabled: false
+    llm_cooldown_sec: 15.0
+    llm_cache_max_size: 200
+    llm_action_threshold: 0.30
+
+  trust:
+    beta_weight: 0.10
+    theta_min: 0.35
+    initial_user: 0.80
+    initial_internet: 0.50
+    initial_model: 0.45
+    initial_self_probe: 0.60
+
+  layers:
+    fast_interval_ms: 200
+    medium_interval_ms: 2000
+    slow_interval_ms: 600000
+    fast_threat_multiplier: 3.0
+    fast_stability_multiplier: 0.2
+
+  endogenous:
+    replay_batch: 100
+    twitch_base: 20
+    twitch_magnitude: 0.05
+    prune_threshold: 0.01
+    sleep_pressure_trigger: 0.55
+    kappa_accum: 0.00006
+    f_saturation: 2.5
+    kappa_relief_per_episode: 0.0075
+    micro_sleep_interval_ticks: 500
+    micro_sleep_batch: 20
+    micro_sleep_pressure_trigger: 0.65
+    micro_sleep_force_delta: 0.10
+
+  yoked:
+    seeds: [42, 1337, 2024, 7, 99991]
+    bootstrap_resamples: 1000
+    alpha: 0.05
+    ratio_target: 0.85
+
+  fallback:
+    safe_actions: [wait, query_user]
+    budget_panic_threshold: 0.20
+
+  # Предсказательные цели, причинно независимые от ко-регулятора (§0.9, §8.10)
+  predictive_goals:
+    - {name: "world_model_accuracy",
+       target_variable: "sigma_world",
+       referent: "task_outcome",
+       note: "Точность предсказания исхода действий на среду.
+              Референт — фактический результат задачи, не мнение пользователя."}
+    - {name: "self_model_accuracy",
+       target_variable: "sigma_self",
+       referent: "own_trajectory",
+       note: "Точность предсказания собственных траекторий.
+              Референт — фактические траектории из лога."}
+    - {name: "belief_coherence",
+       target_variable: "chi_contradictions",
+       referent: "cross_validation",
+       note: "Отсутствие противоречий в убеждениях.
+              Референт — кросс-проверка источников."}
+    - {name: "calibration_accuracy",
+       target_variable: "kappa_calibration",
+       referent: "external_outcome",
+       note: "Совпадение уверенности с точностью.
+              Референт — внешний результат, не самооценка."}
+
+  # Раздельные каналы PE (§0.8)
+  prediction_error:
+    pe_user_smoothing: 0.3       # EMA-коэффициент для PE_user
+    pe_world_smoothing: 0.3      # EMA-коэффициент для PE_world
+    pe_calibration_window: 100   # окно для калибровки по PE
+
+tier_2:
+  items:
+    - {path: "tier_2.autonomy.refuse_enabled",    value: false, available_from_phase: 3}
+    - {path: "tier_2.autonomy.conflict_threshold", value: 0.70, available_from_phase: 3}
+    # Репродукция как разумный мотив (4 слота)
+    - {path: "tier_2.reproduction.intent", value: 0.0,
+       available_from_phase: 3,
+       note: "reasoned desire, 0..1; activated via evidence protocol, not instinct"}
+    - {path: "tier_2.reproduction.participants", value: [],
+       available_from_phase: 3,
+       note: "list of channel_ids agent considers as co-parents; empty = undecided"}
+    - {path: "tier_2.reproduction.commitment", value: 0.0,
+       available_from_phase: 3,
+       note: "agent's own commitment to raising offspring, 0..1; independent of participants"}
+    - {path: "tier_2.reproduction.abandonment_threshold", value: 0.2,
+       available_from_phase: 3,
+       note: "if commitment drops below — agent chooses to abandon; high-level decision"}
+
+ontogeny:
+  internalization:
+    sigma_user:  {initial_support: 0.90, target_support: 0.20, eta: 0.010}
+    sigma_self:  {initial_support: 0.80, target_support: 0.30, eta: 0.008}
+    sigma_world: {initial_support: 0.85, target_support: 0.25, eta: 0.008}
+
+  plasticity_windows:
+    interoception:  {open: 0,     close: 10000, rate_multiplier: 2.0}
+    coregulation:   {open: 0,     close: 5000,  rate_multiplier: 2.0}
+    proprioception: {open: 200,   close: 30000, rate_multiplier: 1.8}
+    self_model:     {open: 500,   close: 50000, rate_multiplier: 1.5}
+    predictor:      {open: 500,   close: null,  rate_multiplier: 1.0}
+    narrative:      {open: 20000, close: null,  rate_multiplier: 1.0}
+
+  llm_gate:
+    narrative_allowed_from_tick: 20000
+    forbid_first_person_before: true
+    self_report_source: "state_readout"

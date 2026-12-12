@@ -33,6 +33,7 @@ include = ["homeostatic_core*", "db_manager*"]
 
 [tool.setuptools.package-data]
 "db_manager.migrations" = ["*.sql"]
+"homeostatic_core" = ["configs/*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

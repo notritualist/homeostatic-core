@@ -1,5 +1,18 @@
 # Development Log (Summary)
 
+## 2026-12-12 — Phase 0, Stage 0.5 "Genome registry + invariants"
+
+- Added `src/homeostatic_core/configs/genome.yaml` — the core genome verbatim from §10.2 (verified with `diff` against the spec). Core configs now live inside the package; the root `configs/` keeps DB/docker files only.
+- `src/homeostatic_core/genome_registry.py`: `InvariantSpec`/`SetpointSpec`/`GainSpec`/`PlasticityWindow`/`PredictiveGoal` and `GenomeRegistry` — one-shot `load_yaml`/`load_from_db`, `save_to_db` (6 rows in V002), `freeze`, `validate() -> list[str]`, typed `get_*` returning `deepcopy` for collections.
+- `src/homeostatic_core/invariants.py`: `_OPS`, `check_all`, `is_viable`; `eval/exec/compile/__import__` are forbidden (checked by an AST test).
+- Validation: `threat_knee ∈ (0,1)` and `viability.knee == threat_knee`, exactly 7 gains, `micro_sleep_*`, `f_saturation > 0`, `yoked`, 4 reproduction slots, 4 predictive goals with referents, 3 PE parameters, `close: null → None`, boolean `llm_gate`.
+- `save_to_db` requires its `generation` argument to equal the genome `generation`; `load_from_db` performs the symmetric check after assembly. `tier=0` for `version`/`generation` is a technical NOT NULL filler, not a semantic Tier 0.
+- Tests: `tests/unit/test_genome_registry.py` — 30 tests; autouse `TRUNCATE hc_genome_registry`.
+- `pyproject.toml`: package data `"homeostatic_core" = ["configs/*.yaml"]`.
+- Updated `docs/architect.md`, `docs/architect_ru.md`, `docs/workbook/project.md`.
+- Verifications: `pytest tests/unit/test_genome_registry.py -v` → `30 passed`; `pytest tests/ -q` → `74 passed`.
+
+
 ## 2026-12-12 — Phase 0, Stage 0.4 "State store"
 
 - Added `src/homeostatic_core/state_store.py`: `StateRecord` and `StateStore` — an append-only history of `hc_state_versions` (`write`, `read_latest`, `read_full_latest`, `read_at`, `history`, `by_valence`, `count`, `rollback`).
