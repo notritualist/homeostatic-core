@@ -1,5 +1,14 @@
 # Журнал разработки (кратко)
 
+## 2026-12-12 — Замена драйвера PostgreSQL: psycopg2 → psycopg3
+
+`psycopg2 2.9.13` удалён из окружения, установлены `psycopg 3.3.10`, нативное расширение `psycopg-c 3.3.10` (`pip install "psycopg[c]"`) и `psycopg-pool 3.3.4` (ConnectionPool).
+
+- `pyproject.toml`: extra `postgres` теперь `["psycopg[c]>=3.3.10", "psycopg-pool>=3.3.4"]`.
+- Python-код не менялся: импортов драйвера в `src/` и `tests/` ещё нет, `db_manager/` остаётся заготовкой до этапа 0.3.
+- `ConnectionPool` из `psycopg_pool` доступен сразу: отдельная установка перед этапом 0.3 не нужна.
+- Проверки: `pytest tests/` → `23 passed`; `pip check` → `No broken requirements found`.
+
 ## 2026-12-12 — Фаза 0, этап 0.2 «Типы»
 
 Добавлен модуль общих типов данных `src/homeostatic_core/types.py` (без логики).
@@ -20,7 +29,7 @@
 - Исходники переведены на src-layout: `src/homeostatic_core/`.
 - Созданы `version.py` (0.1.0), `__init__.py` и `errors.py` (6 исключений).
 - Заготовки `db_manager/migrations` и `interoception/drivers` перенесены внутрь пакета и оставлены пустыми.
-- `pyproject.toml` настроен: setuptools, src-layout, зависимости `pyyaml`/`psutil`, extras `postgres` (psycopg2) и `dev` (pytest, pytest-cov), `testpaths` для pytest.
+- `pyproject.toml` настроен: setuptools, src-layout, зависимости `pyyaml`/`psutil`, extras `postgres` (сейчас `psycopg[c]`, изначально `psycopg2`) и `dev` (pytest, pytest-cov), `testpaths` для pytest.
 - Добавлены smoke-тест (1 тест), `.gitkeep` в `configs/` и `scripts/`, артефакты сборки/тестов в `.gitignore`.
 - Созданы `docs/architect.md`, `docs/architect_ru.md`, `DEVLOG.md`, `CHANGELOG.md`, `RELEASES.md`.
 - Проверки: импорт → `0.1.0`; `pytest` → `1 passed`.
