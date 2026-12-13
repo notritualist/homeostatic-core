@@ -1,5 +1,14 @@
 # Development Log (Summary)
 
+## 2026-12-13 — P0: outcome provenance on the medium tick (heuristic surrogate)
+
+- **problem:** §8.3 `h_next = HeuristicTransition.predict(h,a)` is the same prediction used in `G(a)`, so outcome ≡ prediction: `ownership_error ≡ 0` and the Phase 1.5 yoked criterion passes trivially (proves structure, not authorship).
+- **`medium_layer.py` (1.4.0):** metadata now carries the outcome provenance — `outcome_source="heuristic_surrogate"`, `efferent_fields` (the four `sigma_*`, `_EFFERENT_FIELDS` constant), `exogenous_fields` (changed non-efferent fields from sensors/`coreg`/`observe`, = diff of input `h` and `prev_h`). The efferent arc itself is unchanged.
+- **spec:** §8.3 "Surrogate limitation" paragraph; §0.6 — new metadata keys; phase 1.5 step 8 — `val` must not contain `outcome_source="heuristic_surrogate"` (surrogate goes to train only + a separate report).
+- **tests:** `test_layers` (+3: `outcome_source`, `efferent_fields`, `exogenous excludes sigma`). Checks: `pytest tests/ -q` → **296 passed**; live `HomeostaticCore` → exogenous `["intero_cpu_temp","kappa_calibration","chi_contradictions","coreg_internalization"]`.
+- **deferred:** the real outcome is Phase 2 (adapter/observational arc), untouched.
+
+
 ## 2026-12-13 — Stage 0.10e: Phase-0 ablations (A1/A4/A5/A6/A7/A9/A10) + infrastructure
 
 - **why:** §15.3 requires "all 11 ablations produce the expected effect"; before this stage there were no ablations. Implemented the 7 of 11 that are feasible without Phase 1.

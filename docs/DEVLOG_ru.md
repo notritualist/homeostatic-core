@@ -1,5 +1,14 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — P0: провенанс исхода medium-тика (суррогат эвристики)
+
+- **проблема:** §8.3 `h_next = HeuristicTransition.predict(h,a)` — то же предсказание, что в `G(a)`, значит исход ≡ предсказание: `ownership_error ≡ 0`, yoked-критерий Фазы 1.5 тривиален (доказывает структуру данных, не авторство).
+- **`medium_layer.py` (1.4.0):** metadata теперь несёт провенанс исхода — `outcome_source="heuristic_surrogate"`, `efferent_fields` (4 `sigma_*`, константа `_EFFERENT_FIELDS`), `exogenous_fields` (изменённые не-эфферентные поля от датчиков/`coreg`/`observe`, = diff входного `h` и `prev_h`). Эфферентная дуга не менялась.
+- **спека:** §8.3 абзац «Ограничение суррогата»; §0.6 — новые ключи metadata; Фаза 1.5 шаг 8 — `val` без `outcome_source="heuristic_surrogate"` (суррогат только в train + отдельный отчёт).
+- **тесты:** `test_layers` (+3: `outcome_source`, `efferent_fields`, `exogenous excludes sigma`). Проверки: `pytest tests/ -q` → **296 passed**; live `HomeostaticCore` → exogenous `["intero_cpu_temp","kappa_calibration","chi_contradictions","coreg_internalization"]`.
+- **отложено:** реальный исход — Фаза 2 (адаптер/наблюдательная дуга), не трогали.
+
+
 ## 2026-12-13 — Этап 0.10e: абляции Фазы 0 (A1/A4/A5/A6/A7/A9/A10) + инфраструктура
 
 - **зачем:** §15.3 требует «все 11 абляций дают ожидаемый эффект»; до этапа абляций не было. Реализованы 7 из 11, выполнимых без Фазы 1.

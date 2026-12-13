@@ -35,10 +35,17 @@ version) stays reconstructable from the history alone. The full training_log row
 PE_user / PE_world are computed only from external outcomes (principle #22) via a
 dedicated record_prediction_errors entry point; on phase 0.10b they default to
 (0.0, 0.0), never None.
+
+The OUTCOME PROVENANCE is recorded explicitly too: metadata.outcome_source is
+"heuristic_surrogate" on phase 0 (the heuristic prediction IS the outcome by
+construction), metadata.efferent_fields lists the four sigma_* transferred from
+the heuristic, and metadata.exogenous_fields lists the non-efferent fields that
+changed from sensors/coreg/observe during the tick. On phase 0 the surrogate is
+unfit for the yoked admission (phase 1.5), so those triplets go to train only.
 """
 
-__version__ = "1.3.0"
-__description__ = "Medium layer: consolidation tick, efferent closure, band-entry valence, sleep gating, state append"
+__version__ = "1.4.0"
+__description__ = "Medium layer: consolidation tick, efferent closure, band-entry valence, sleep gating, state append, outcome provenance"
 
 import logging
 from dataclasses import replace
@@ -65,6 +72,17 @@ if TYPE_CHECKING:  # Импорт только для подсказок тип�
 
 # Логгер для модуля
 logger = logging.getLogger(__name__)
+
+
+# Поля, которые medium-слой переносит из предсказания эвристики в реальное h
+# (§8.3, эфферентная дуга). Список ДОЛЖЕН совпадать с replace() внутри tick()
+# и попадает в metadata.efferent_fields — маркер суррогатного исхода для Фазы 1.5.
+_EFFERENT_FIELDS: tuple[str, ...] = (
+    "sigma_self",
+    "sigma_user",
+    "sigma_world",
+    "sigma_meta",
+)
 
 
 class MediumLayer:
@@ -302,20 +320,41 @@ class MediumLayer:
             self._band_entry_occurred(prev_h, h_next),
         )
 
-        # 8) Метаданные записи: действие и его провенанс плюс предсказание.
-        #    Благодаря им триплет (h_t, action, predicted_next, was_explore)
+        # 8) Метаданные записи: действие и его провенанс, предсказание и ПРОВЕНАНС
+        #    ИСХОДА. Благодаря им триплет (h_t, action, predicted_next, was_explore)
         #    восстанавливается из журнала версий V001 без training_log (V004):
         #    h_t — это h_vector записи, h_next — h_vector следующей версии.
         #    Поля slept/sleep_* делают цикл сна аудируемым по истории: если
         #    сон сработал в этом тике, в metadata есть режим, число replay,
         #    twitches и давление сна до/после разгрузки. predicted_next — сырое
         #    предсказание эвристики (как участвовало в G(a)).
+        #
+        #    Провенанс исхода (§8.3, P0): на Фазе 0 h_next — суррогат эвристики,
+        #    а не реальный внешний исход, поэтому outcome_source=
+        #    "heuristic_surrogate". efferent_fields — что именно перенесено из
+        #    предсказания в реальное h; exogenous_fields — какие НЕ-эфферентные
+        #    поля изменились за тик от датчиков/coreg/observe (разница входного h
+        #    и прошлой записи prev_h). По этим меткам Фаза 1.5 не пускает
+        #    суррогатные триплеты в val.
+        exogenous_fields = (
+            [
+                name
+                for name in StateVector.field_names()
+                if name not in _EFFERENT_FIELDS
+                and getattr(h, name) != getattr(prev_h, name)
+            ]
+            if prev_h is not None
+            else []
+        )
         metadata = {
             "action": action.action_type.value,
             "source": action.source,
             "shield_blocked": shield_result.blocked,
             "was_explore": action.was_explore,
             "predicted_next": h_pred.to_dict(),
+            "outcome_source": "heuristic_surrogate",
+            "efferent_fields": list(_EFFERENT_FIELDS),
+            "exogenous_fields": exogenous_fields,
             "slept": sleep_report is not None,
         }
         if sleep_report is not None:

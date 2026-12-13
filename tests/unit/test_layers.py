@@ -458,6 +458,84 @@ def test_medium_metadata_marks_shield_block(genome):
     assert meta["action"] == "wait"  # fallback действия CALL_MODEL → WAIT
 
 
+def test_medium_metadata_marks_outcome_source(genome):
+    """metadata.outcome_source помечает исход тика как суррогат эвристики (§8.3).
+
+    На Фазе 0 h_next = HeuristicTransition.predict(h, a) — та же величина, что
+    участвовала в G(a), поэтому исход тождествен предсказанию. Метка нужна,
+    чтобы Фаза 1.5 не пускала такие триплеты в yoked-допуск (val).
+    """
+    store = _MockStore()
+    controller = _MockController(action=Action.SELF_PROBE, f_t=0.7)
+    medium = _make_medium(genome, controller, store)
+
+    medium.tick(StateVector(), tick=0)
+
+    meta = store.writes[-1]["metadata"]
+    assert meta["outcome_source"] == "heuristic_surrogate"
+
+
+def test_medium_efferent_fields_match_transferred(genome):
+    """metadata.efferent_fields перечисляет ровно те sigma_*, что перенесены.
+
+    Эфферентная дуга (§8.3) копирует четыре поля группы C из predicted_next в
+    реальное h; список в metadata должен совпадать с этим переносом, чтобы
+    провенанс исхода был проверяем, а не декларативен.
+    """
+    store = _MockStore()
+    controller = _MockController(action=Action.WAIT, f_t=0.7)
+    medium = _make_medium(genome, controller, store)
+
+    medium.tick(StateVector(), tick=0)
+
+    meta = store.writes[-1]["metadata"]
+    assert meta["efferent_fields"] == [
+        "sigma_self",
+        "sigma_user",
+        "sigma_world",
+        "sigma_meta",
+    ]
+    # Эти же поля присутствуют в сыром предсказании эвристики.
+    for name in meta["efferent_fields"]:
+        assert name in meta["predicted_next"]
+
+
+def test_metadata_exogenous_excludes_sigma(genome):
+    """exogenous_fields — только изменившиеся НЕ-эфферентные поля.
+
+    Прошлая запись — дефолтный вектор; на входе меняется датчик
+    (intero_cpu_temp), а sigma_self меняется уже внутри тика (эфферентно,
+    SELF_PROBE). Экзогенным считается только датчик: sigma_* — суррогат
+    эвристики, а не внешний исход.
+    """
+    store = _MockStore()
+    store.write(
+        0,
+        StateVector(),
+        GainVector(),
+        0.7,
+        Valence(0.0, ValenceLabel.NEUTRAL),
+        Mode.STABILITY,
+        PredictionError(),
+        "medium",
+    )
+    controller = _MockController(action=Action.SELF_PROBE, f_t=0.7)
+    medium = _make_medium(genome, controller, store)
+
+    h_in = StateVector(intero_cpu_temp=0.4)
+    medium.tick(h_in, tick=1)
+
+    written = store.writes[-1]
+    meta = written["metadata"]
+    # Изменившееся поле датчика — экзогенное.
+    assert "intero_cpu_temp" in meta["exogenous_fields"]
+    # Эпистемические поля — эфферентный суррогат, не экзогенные.
+    assert "sigma_self" not in meta["exogenous_fields"]
+    assert "sigma_meta" not in meta["exogenous_fields"]
+    # При этом sigma_self реально изменилась именно эфферентной дугой.
+    assert written["h"].sigma_self < h_in.sigma_self
+
+
 def test_layers_communicate_via_store(genome):
     """fast чистый (не пишет store), medium читает store и дописывает версию."""
     store = _MockStore()
