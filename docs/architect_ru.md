@@ -1,6 +1,6 @@
 # Архитектура homeostatic-core
 
-Текущее состояние: Фаза 0, этап 0.10c завершён — фасад, демон, демо, ArtifactStore. `HomeostaticCore` в `__init__.py` собирает все компоненты (геном→хранилища→общий HeuristicTransition→gains/modes/trust/coreg/valence→интероцепция→щит→контроллер→эндогенная активность→FastLayer/MediumLayer/SlowLayer→LayerCoordinator→Daemon) и даёт публичный API: `observe/tick/fast_tick/sleep_cycle`, `get_state/gains/valence/mode/prediction_errors`, `register_caregiver/notify_contact/notify_separation`, `start/stop`, `export_genome`. `tick(now_ts=None)` = coreg.update→fast.tick→medium.tick (medium сам зовёт controller.tick — без двойного шага gains; medium получает свежий h2 от fast, а не старое h из store). Ленивые импорты внутри `__init__` держат `import homeostatic_core` лёгким; `db_config=None` → лёгкий `_InMemoryStateStore` (без БД). `ArtifactStore` (V011) версионирует производные артефакты; rollback = НОВАЯ версия (max+1) с данными цели, старые строки не удаляются (is_active=FALSE). `Daemon` — обёртка над LayerCoordinator (своих потоков нет). `scripts/run_phase0_demo.py` работает только через фасад. 12 новых тестов (5 фасадных + 7 ArtifactStore), всего 239. Пакет 0.1.0. Этап 0.10d (интеграционные тесты Фазы 0) впереди.
+Текущее состояние: Фаза 0, этап 0.10c завершён — фасад, демон, демо, ArtifactStore. `HomeostaticCore` в `__init__.py` собирает все компоненты (геном→хранилища→общий HeuristicTransition→gains/modes/trust/coreg/valence→интероцепция→щит→контроллер→эндогенная активность→FastLayer/MediumLayer/SlowLayer→LayerCoordinator→Daemon) и даёт публичный API: `observe/tick/fast_tick/sleep_cycle`, `get_state/gains/valence/mode/prediction_errors`, `register_caregiver/notify_contact/notify_separation`, `start/stop`, `export_genome`. `tick(now_ts=None)` = coreg.update→fast.tick→medium.tick (medium сам зовёт controller.tick — без двойного шага gains; medium получает свежий h2 от fast, а не старое h из store). Ленивые импорты внутри `__init__` держат `import homeostatic_core` лёгким; `db_config=None` → лёгкий `_InMemoryStateStore` (без БД). `ArtifactStore` (V011) версионирует производные артефакты; rollback = НОВАЯ версия (max+1) с данными цели, старые строки не удаляются (is_active=FALSE). `Daemon` — обёртка над LayerCoordinator (своих потоков нет). `scripts/run_phase0_demo.py` работает только через фасад. 12 новых тестов (5 фасадных + 7 ArtifactStore), всего 239. Пакет 0.1.0. Этап 0.10d (интеграционные тесты) и 0.10e (7 абляций Фазы 0: A1/A4/A5/A6/A7/A9/A10, §15.1a/§15.4) завершены; всего 293 теста (включая 7 абляций).
 
 homeostatic-core/
 ├── pyproject.toml                 # Метаданные пакета, setuptools src-layout, pytest
@@ -105,13 +105,18 @@ homeostatic-core/
 │   │   ├── test_artifact_store.py       # 7 тестов (0.10c): save/load/latest/at_version, rollback=новая версия, list, монотонность (live PG)
 │   │   ├── test_daemon.py               # 3 теста (0.10d): Daemon start/stop/is_running guard (без БД, без потоков)
 │   │   └── test_in_memory_store.py      # 9 тестов (0.10d): in-memory store read_at/history/count/pe=None/debug-rollback
-│   └── integration/
+│   ├── integration/
+│   │   ├── __init__.py
+│   │   ├── test_facade.py               # 6 тестов (0.10c/0.10d): tick/fast_tick/observe фасада, medium-only, h2 от fast, PE без протечек (без БД, моки)
+│   │   └── test_phase0_diad.py          # 12 тестов (0.10d): полный pipeline, separation/repair, gating, PE в БД (1 live PG), предсказательные цели
+│   └── ablations/
 │       ├── __init__.py
-│       ├── test_facade.py               # 6 тестов (0.10c/0.10d): tick/fast_tick/observe фасада, medium-only, h2 от fast, PE без протечек (без БД, моки)
-│       └── test_phase0_diad.py          # 12 тестов (0.10d): полный pipeline, separation/repair, gating, PE в БД (1 live PG), предсказательные цели
+│       ├── harness.py                   # 7 абляций Фазы 0 (baseline vs disabled): A1/A4/A5/A6/A7/A9/A10 + run_all()
+│       └── test_ablations.py            # 7 pytest-кейсов: каждая абляция даёт ожидаемый эффект (§15.1a)
 └── scripts/
     ├── check_substrate_availability.py  # Предполётный чек субстрата (0.6a; ручной, не pytest)
     ├── monitor_interoception.py         # Живой монитор интероцепции (0.6b, реальное железо)
-    └── run_phase0_demo.py               # Демо Фазы 0 (0.10c): только через HomeostaticCore (in-memory)
+    ├── run_phase0_demo.py               # Демо Фазы 0 (0.10c): только через HomeostaticCore (in-memory)
+    └── run_ablations.py                 # CLI абляций Фазы 0 (0.10e, §15.4): таблица PASS/FAIL, exit 0/1
 
 Личные каталоги (`docs/workbook/`, `ideas/`, `tasks/`, `interesting/`) и `.clinerules` — в `.gitignore`; в дерево и в пакет не входят. Спецификация `docs/workbook/speka.md` — локальная (личный workbook), не коммитится.

@@ -1,5 +1,15 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — Этап 0.10e: абляции Фазы 0 (A1/A4/A5/A6/A7/A9/A10) + инфраструктура
+
+- **зачем:** §15.3 требует «все 11 абляций дают ожидаемый эффект»; до этапа абляций не было. Реализованы 7 из 11, выполнимых без Фазы 1.
+- **`tests/ablations/harness.py`:** общий харнесс — `AblationResult`, `ablation_a1..a10()`, `run_all()`; каждая абляция = baseline vs выключенный механизм на одном сценарии (подмены: константный store, заморозка gains, shuffle replay, null-корегуляция, «здоровая» интероцепция, paused micro-sleep, единый PE).
+- **`tests/ablations/test_ablations.py`:** 7 pytest-кейсов. **`scripts/run_ablations.py`:** CLI для скептиков, PASS/FAIL + exit 0/1.
+- **спека:** §15.1a (матрица 7 абляций), §15.4 (инфраструктура/методология), критерий #25, шаг 0.10e в ЧАСТИ XI; деревья `architect_ru`/`architect` обновлены.
+- **отложено:** A2/A3/A3b/A11 (нужны Фаза-1 модели), A8 (длинное накопление sp в STABILITY).
+- **проверка «на реальном ядре»:** `_build_core()` собирает настоящий `HomeostaticCore` — все прод-компоненты (`GainSystem`, `ModeSystem`, `TrustScorer`, `CoregulationManager`, `ValenceComputer`, `RuleController`, `ViabilityShield`, `HeuristicTransition`, `EndogenousActivity`, слои, `LayerCoordinator`) `real=True`; baseline = живой механизм, ablation = тот же контур с одним выключенным. A6: реальная coreg → `sep=1.0/repair/PROTECTION`, `_NullCoreg` → `sep=0/repair=False/PROTECTION=False`. Мокается только интероцепция (детерминированный субстрат) и используется in-memory store (без PG); реальные датчики/PG покрыты отдельными тестами.
+- Проверки: `pytest tests/ablations/ -q` → **7 passed**; `python scripts/run_ablations.py` → **7/7 PASS**; `pytest tests/ -q` → **293 passed**.
+
 ## 2026-12-13 — Фикс: наблюдательная дуга (kappa/chi), интернализация в цикле, phase_gate + два теста покрытия
 
 - **наблюдательная дуга kappa/chi (§8.3):** фасад `__init__.py` выводит `kappa_calibration` (ошибка калибровки мира из `CalibrationTracker`) и `chi_contradictions` (рассинхрон PE user/world) из внешних наблюдений `observe()` (EMA `α = min(1, alpha_observation·g1)`) и применяет их к `h` на ближайшем medium-тике. Оба поля больше не мёртвые; `alpha_observation` теперь потребляется.

@@ -1,5 +1,15 @@
 # Development Log (Summary)
 
+## 2026-12-13 — Stage 0.10e: Phase-0 ablations (A1/A4/A5/A6/A7/A9/A10) + infrastructure
+
+- **why:** §15.3 requires "all 11 ablations produce the expected effect"; before this stage there were no ablations. Implemented the 7 of 11 that are feasible without Phase 1.
+- **`tests/ablations/harness.py`:** shared harness — `AblationResult`, `ablation_a1..a10()`, `run_all()`; each ablation = baseline vs disabled mechanism on one scenario (substitutions: constant store, frozen gains, shuffled replay, null co-regulation, "all ok" interoception, paused micro-sleep, unified PE).
+- **`tests/ablations/test_ablations.py`:** 7 pytest cases. **`scripts/run_ablations.py`:** skeptic CLI, PASS/FAIL + exit 0/1.
+- **spec:** §15.1a (7-ablation matrix), §15.4 (infrastructure/methodology), criterion #25, step 0.10e in PART XI; `architect_ru`/`architect` trees updated.
+- **deferred:** A2/A3/A3b/A11 (need Phase-1 models), A8 (long sp accumulation in STABILITY).
+- **"real core" check:** `_build_core()` assembles the real `HomeostaticCore` — all production components (`GainSystem`, `ModeSystem`, `TrustScorer`, `CoregulationManager`, `ValenceComputer`, `RuleController`, `ViabilityShield`, `HeuristicTransition`, `EndogenousActivity`, layers, `LayerCoordinator`) are `real=True`; baseline = live mechanism, ablation = the same loop with exactly one mechanism disabled. A6: real coreg → `sep=1.0/repair/PROTECTION`, `_NullCoreg` → `sep=0/repair=False/PROTECTION=False`. Only interoception is mocked (deterministic substrate) and the in-memory store is used (no PG); real sensors/PG are covered by separate tests.
+- Checks: `pytest tests/ablations/ -q` → **7 passed**; `python scripts/run_ablations.py` → **7/7 PASS**; `pytest tests/ -q` → **293 passed**.
+
 ## 2026-12-13 — Fix: observational arc (kappa/chi), internalization in-loop, phase_gate + two coverage tests
 
 - **kappa/chi observational arc (§8.3):** the `__init__.py` facade derives `kappa_calibration` (world calibration error from `CalibrationTracker`) and `chi_contradictions` (PE user/world mismatch) from `observe()` external referents (EMA `α = min(1, alpha_observation·g1)`) and applies them to `h` on the next medium tick. Both fields are no longer dead; `alpha_observation` is now consumed.

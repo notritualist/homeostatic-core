@@ -1,6 +1,6 @@
 # homeostatic-core architecture
 
-Current state: Phase 0, stage 0.10c complete — facade, daemon, demo, ArtifactStore. `HomeostaticCore` in `__init__.py` wires every component (genome→stores→shared HeuristicTransition→gains/modes/trust/coreg/valence→interoception→shield→controller→endogenous→FastLayer/MediumLayer/SlowLayer→LayerCoordinator→Daemon) behind a small public API: observe/tick/fast_tick/sleep_cycle, get_state/gains/valence/mode/prediction_errors, register_caregiver/notify_contact/notify_separation, start/stop, export_genome. tick(now_ts=None) = coreg.update→fast.tick→medium.tick (medium calls controller.tick itself — no double gain step; medium receives the fresh h2 from fast, not the stale store h). Lazy imports inside __init__ keep `import homeostatic_core` lightweight; db_config=None → a lightweight _InMemoryStateStore (no DB). ArtifactStore (V011) versions derived artifacts; rollback = a NEW version (max+1) carrying the target data, older rows are never deleted (is_active=FALSE). Daemon wraps LayerCoordinator (owns no threads). scripts/run_phase0_demo.py goes only through the facade. 12 new tests (5 facade + 7 ArtifactStore), 239 total. Package version 0.1.0. Stage 0.10d (Phase 0 integration tests) is next.
+Current state: Phase 0, stage 0.10c complete — facade, daemon, demo, ArtifactStore. `HomeostaticCore` in `__init__.py` wires every component (genome→stores→shared HeuristicTransition→gains/modes/trust/coreg/valence→interoception→shield→controller→endogenous→FastLayer/MediumLayer/SlowLayer→LayerCoordinator→Daemon) behind a small public API: observe/tick/fast_tick/sleep_cycle, get_state/gains/valence/mode/prediction_errors, register_caregiver/notify_contact/notify_separation, start/stop, export_genome. tick(now_ts=None) = coreg.update→fast.tick→medium.tick (medium calls controller.tick itself — no double gain step; medium receives the fresh h2 from fast, not the stale store h). Lazy imports inside __init__ keep `import homeostatic_core` lightweight; db_config=None → a lightweight _InMemoryStateStore (no DB). ArtifactStore (V011) versions derived artifacts; rollback = a NEW version (max+1) carrying the target data, older rows are never deleted (is_active=FALSE). Daemon wraps LayerCoordinator (owns no threads). scripts/run_phase0_demo.py goes only through the facade. 12 new tests (5 facade + 7 ArtifactStore), 239 total. Package version 0.1.0. Stages 0.10d (integration tests) and 0.10e (7 Phase-0 ablations: A1/A4/A5/A6/A7/A9/A10, §15.1a/§15.4) are done; 293 tests total (incl. 7 ablations).
 
 homeostatic-core/
 ├── pyproject.toml                 # Package metadata, setuptools src-layout, pytest
@@ -105,13 +105,18 @@ homeostatic-core/
 │   │   ├── test_artifact_store.py       # 7 tests (0.10c): save/load/latest/at_version, rollback=new version, list, monotonic (live PG)
 │   │   ├── test_daemon.py               # 3 tests (0.10d): Daemon start/stop/is_running guard (DB-free, no threads)
 │   │   └── test_in_memory_store.py      # 9 tests (0.10d): in-memory store read_at/history/count/pe=None/debug-rollback
-│   └── integration/
+│   ├── integration/
+│   │   ├── __init__.py
+│   │   ├── test_facade.py               # 6 tests (0.10c/0.10d): facade tick/fast_tick/observe, medium-only, h2 from fast, PE no-leak (DB-free, mocks)
+│   │   └── test_phase0_diad.py          # 12 tests (0.10d): full pipeline, separation/repair, gating, PE recorded (1 live PG), predictive goals
+│   └── ablations/
 │       ├── __init__.py
-│       ├── test_facade.py               # 6 tests (0.10c/0.10d): facade tick/fast_tick/observe, medium-only, h2 from fast, PE no-leak (DB-free, mocks)
-│       └── test_phase0_diad.py          # 12 tests (0.10d): full pipeline, separation/repair, gating, PE recorded (1 live PG), predictive goals
+│       ├── harness.py                   # 7 Phase-0 ablations (baseline vs disabled): A1/A4/A5/A6/A7/A9/A10 + run_all()
+│       └── test_ablations.py            # 7 pytest cases: each ablation shows the expected effect (§15.1a)
 └── scripts/
     ├── check_substrate_availability.py  # Substrate pre-flight check (0.6a; manual, not pytest)
     ├── monitor_interoception.py         # Live interoception monitor (0.6b, real substrate)
-    └── run_phase0_demo.py               # Phase 0 demo (0.10c): through HomeostaticCore only (in-memory)
+    ├── run_phase0_demo.py               # Phase 0 demo (0.10c): through HomeostaticCore only (in-memory)
+    └── run_ablations.py                 # Phase-0 ablation CLI (0.10e, §15.4): PASS/FAIL table, exit 0/1
 
 Personal directories (`docs/workbook/`, `ideas/`, `tasks/`, `interesting/`) and `.clinerules` are gitignored; they are not part of the tree or the package. The spec `docs/workbook/speka.md` is local (personal workbook) and is not committed.
