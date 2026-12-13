@@ -107,6 +107,7 @@ homeostatic-core/
 │   │   └── test_in_memory_store.py      # 9 тестов (0.10d): in-memory store read_at/history/count/pe=None/debug-rollback
 │   ├── integration/
 │   │   ├── __init__.py
+│   │   ├── test_chi_proxy_removal.py    # 3 теста (P1): chi — не прокси Tier 0 — chi=0 до Фазы 3, PE-рассинхрон в metadata, асимметрия каналов без PROTECTION (без БД)
 │   │   ├── test_facade.py               # 6 тестов (0.10c/0.10d): tick/fast_tick/observe фасада, medium-only, h2 от fast, PE без протечек (без БД, моки)
 │   │   ├── test_phase0_diad.py          # 12 тестов (0.10d): полный pipeline, separation/repair, gating, PE в БД (1 live PG), предсказательные цели
 │   │   └── test_restart.py              # 7 тестов (0.5/P0, live PG): рестарт продолжает tick/g/режим/sleep/ко-регуляцию, без записи в историю

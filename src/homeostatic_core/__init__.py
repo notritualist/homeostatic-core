@@ -357,10 +357,13 @@ class HomeostaticCore:
 
         self._pe = PredictionError(0.0, 0.0)
         self._last_observation: Optional[dict[str, Any]] = None
-        # Наблюдательная дуга §8.3 (Фаза 0): kappa_calibration и chi_contradictions
-        # выводятся из внешних наблюдений в observe() и применяются к h на
-        # ближайшем medium-тике. Шаг EMA — alpha_observation · g1 (§8.3, §4.3):
-        # alpha_observation перестаёт быть мёртвым параметром генома.
+        # Наблюдательная дуга §8.3 (Фаза 0): kappa_calibration выводится из внешних
+        # наблюдений в observe() и применяется к h на ближайшем medium-тике. Шаг
+        # EMA — alpha_observation · g1 (§8.3, §4.3): alpha_observation перестаёт
+        # быть мёртвым параметром генома.
+        # chi_contradictions НЕ пишется на Фазе 0 (остаётся 0.0): его пишет только
+        # contradiction_tracker (Фаза 3). Рассинхрон каналов PE — это производная,
+        # он уходит в metadata.pe_channel_divergence, а не в сетпоинт/Tier 0.
         self._alpha_observation = float(genome.get_controller_params()["alpha_observation"])
         # Средняя сигма прошлого тика — сигнал успешной саморегуляции (§8.6):
         # её снижение копит coreg_internalization через advance_internalization.
@@ -382,7 +385,6 @@ class HomeostaticCore:
         else:
             self._tick_counter = 0
             self._pending_kappa = 0.0
-            self._pending_chi = 0.0
 
         logger.info(
             "HomeostaticCore ready (prod_mode=%s, db=%s)",
@@ -433,9 +435,9 @@ class HomeostaticCore:
         self._coreg.restore_internalization(
             (record.metadata or {}).get("internalization_detail") or {}
         )
-        # Наблюдательная дуга §8.3: продолжаем с последних записанных kappa/chi.
+        # Наблюдательная дуга §8.3: продолжаем с последней записанной kappa.
+        # chi здесь НЕ восстанавливается: на Фазе 0 его никто не пишет (остаётся 0.0).
         self._pending_kappa = float(record.h.kappa_calibration)
-        self._pending_chi = float(record.h.chi_contradictions)
         mode_value = record.mode.value if isinstance(record.mode, Mode) else record.mode
         logger.info(
             "HomeostaticCore restored from tick=%s mode=%s (g, F, sleep, coreg)",
@@ -492,13 +494,12 @@ class HomeostaticCore:
         self._prev_sigma_mean = sigma_mean
 
         h = self._coreg.update(h, now)  # возвращает replace(h, ...), не мутирует
-        # Наблюдательная дуга §8.3: применяем накопленные kappa/chi к реальному h.
-        # medium-слой сохранит их (сам меняет только sigma_*/sleep_pressure).
-        h = replace(
-            h,
-            kappa_calibration=self._pending_kappa,
-            chi_contradictions=self._pending_chi,
-        )
+        # Наблюдательная дуга §8.3: применяем накопленную kappa к реальному h.
+        # medium-слой сохранит её (сам меняет только sigma_*/sleep_pressure).
+        # chi_contradictions НЕ трогаем (остаётся 0.0 до contradiction_tracker,
+        # Фаза 3): иначе |PE_world − PE_user| давал бы ложный Tier-0
+        # (coherence_ceiling) при законной асимметрии каналов.
+        h = replace(h, kappa_calibration=self._pending_kappa)
         # Один номер тика на оба под-типа: fast и medium — части одного medium-тика
         # (иначе счётчик тиков шагал бы дважды и искажал окна пластичности/dwell).
         tick = self._next_tick()
@@ -699,16 +700,16 @@ class HomeostaticCore:
                 self._calibration.record_pe_user(self._pe.pe_user)
             else:  # internet / model — канал мира
                 self._calibration.record_pe_world(self._pe.pe_world)
-            # Наблюдательная дуга §8.3: из внешнего референта выводим целевые
-            # значения kappa_calibration (ошибка калибровки мира) и
-            # chi_contradictions (рассинхрон каналов PE — «ко-регулятор ошибается
-            # о мире»). Они применяются к h на ближайшем medium-тике (см. tick()).
+            # Наблюдательная дуга §8.3: из внешнего референта выводим ТОЛЬКО
+            # целевое значение kappa_calibration (ошибка калибровки мира). Оно
+            # применяется к h на ближайшем medium-тике (см. tick()).
+            # chi_contradictions на Фазе 0 НЕ выводится: это поле пишет только
+            # contradiction_tracker (Фаза 3). Рассинхрон каналов PE — производная,
+            # её medium-слой пишет в metadata.pe_channel_divergence, а не в h.
             g1 = self._gains.get_all().sensory_precision
             alpha_obs = min(1.0, self._alpha_observation * g1)
             target_kappa = self._calibration.get_calibration_error_world()
             self._pending_kappa += alpha_obs * (target_kappa - self._pending_kappa)
-            target_chi = abs(self._pe.pe_world - self._pe.pe_user)
-            self._pending_chi += alpha_obs * (target_chi - self._pending_chi)
             self._last_prediction[source] = observed
         elif isinstance(observation, str):
             # Текст: trust/PE не обновляем — только сохраняем наблюдение.

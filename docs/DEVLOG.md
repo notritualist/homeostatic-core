@@ -1,5 +1,14 @@
 # Development Log (Summary)
 
+## 2026-12-13 — P1: chi_contradictions removed from Tier 0 (Phase 3)
+
+- **problem:** `chi = |PE_world − PE_user|` was written by the observational arc; legitimate channel asymmetry (user≈0.05, world≈0.95 → chi≈0.90 > 0.80) falsely tripped the Tier-0 `coherence_ceiling` → PROTECTION + valence −1.
+- **`__init__.py`:** `observe()` writes only `kappa_calibration`; `_pending_chi` removed; `tick()` applies only kappa to `h`; `chi_contradictions` stays 0.0 (in band), chi restore removed.
+- **`medium_layer.py` (1.6.0):** `metadata.pe_channel_divergence = |PE_world − PE_user|` — a derivative in the log (not a setpoint, not Tier 0).
+- **`genome.yaml`:** `coherence_ceiling` kept but marked inert until Phase 3 (chi is written by `contradiction_tracker`).
+- **spec §3:** "Who writes chi_contradictions" (Phase 3, like `proprio_*` in Phase 0), `pe_channel_divergence` in group F, a §0.6 paragraph.
+- **tests:** `test_state_coverage` — chi moved to phase exclusions (25 → 24); new `test_chi_proxy_removal.py` (3: chi=0, PE divergence in metadata, asymmetry 0.05/0.95 → 0 PROTECTION). Checks: `pytest tests/ -q` → **306 passed**.
+
 ## 2026-12-13 — P0: outcome provenance on the medium tick (heuristic surrogate)
 
 - **problem:** §8.3 `h_next = HeuristicTransition.predict(h,a)` is the same prediction used in `G(a)`, so outcome ≡ prediction: `ownership_error ≡ 0` and the Phase 1.5 yoked criterion passes trivially (proves structure, not authorship).

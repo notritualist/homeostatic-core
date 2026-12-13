@@ -1,5 +1,14 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — P1: chi_contradictions убран из Tier 0 (Фаза 3)
+
+- **проблема:** `chi = |PE_world − PE_user|` писался наблюдательной дугой и при законной асимметрии (user≈0.05, world≈0.95 → chi≈0.90 > 0.80) ложно валил Tier-0 `coherence_ceiling` → PROTECTION + валентность −1.
+- **`__init__.py`:** `observe()` пишет только `kappa_calibration`; удалён `_pending_chi`; `tick()` применяет к `h` только kappa; `chi_contradictions` остаётся 0.0 (в полосе), restore chi убран.
+- **`medium_layer.py` (1.6.0):** `metadata.pe_channel_divergence = |PE_world − PE_user|` — производная в лог (не сетпоинт, не Tier 0).
+- **`genome.yaml`:** `coherence_ceiling` оставлен, но помечен инертным до Фазы 3 (chi пишет `contradiction_tracker`).
+- **спека §3:** «Кто пишет chi_contradictions» (Фаза 3, как `proprio_*` в Фазе 0), `pe_channel_divergence` в группе F, абзац в §0.6.
+- **тесты:** `test_state_coverage` — chi в исключения по фазам (25 → 24); новый `test_chi_proxy_removal.py` (3: chi=0, PE-рассинхрон в metadata, асимметрия 0.05/0.95 → 0 PROTECTION). Проверки: `pytest tests/ -q` → **306 passed**.
+
 ## 2026-12-13 — P0: рестарт продолжает контур (§0.5)
 
 - **проблема:** при рестарте `h` восстанавливался, а `_tick_counter=0`, `GainSystem` без `initial_gains`, режим STABILITY, sleep-счётчики/`_last_F`/каналы ко-регуляции терялись — контур «начинал заново» (tick с 1, `S_t = полный F`).

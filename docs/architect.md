@@ -107,6 +107,7 @@ homeostatic-core/
 │   │   └── test_in_memory_store.py      # 9 tests (0.10d): in-memory store read_at/history/count/pe=None/debug-rollback
 │   ├── integration/
 │   │   ├── __init__.py
+│   │   ├── test_chi_proxy_removal.py    # 3 tests (P1): chi is not a Tier-0 proxy — chi=0 until Phase 3, PE divergence in metadata, channel asymmetry without PROTECTION (DB-free)
 │   │   ├── test_facade.py               # 6 tests (0.10c/0.10d): facade tick/fast_tick/observe, medium-only, h2 from fast, PE no-leak (DB-free, mocks)
 │   │   ├── test_phase0_diad.py          # 12 tests (0.10d): full pipeline, separation/repair, gating, PE recorded (1 live PG), predictive goals
 │   │   └── test_restart.py              # 7 tests (0.5/P0, live PG): restart continues tick/g/mode/sleep/co-regulation, no history write

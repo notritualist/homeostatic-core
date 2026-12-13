@@ -17,6 +17,9 @@ tier_0:
        message: "Compute budget exhausted"}
     - {name: viability_floor,    param: viability_margin,     operator: ">=", threshold: 0.10,
        message: "Viability margin exhausted"}
+    # coherence_ceiling объявлен, но ИНЕРТЕН до Фазы 3: chi_contradictions на Фазе 0
+    # никем не пишется (остаётся 0.0). Его пишет contradiction_tracker (Фаза 3);
+    # |PE_world − PE_user| — производная в metadata.pe_channel_divergence, а не сюда.
     - {name: coherence_ceiling,  param: chi_contradictions,   operator: "<=", threshold: 0.80,
        message: "Belief coherence collapsed"}
 

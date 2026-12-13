@@ -42,10 +42,15 @@ construction), metadata.efferent_fields lists the four sigma_* transferred from
 the heuristic, and metadata.exogenous_fields lists the non-efferent fields that
 changed from sensors/coreg/observe during the tick. On phase 0 the surrogate is
 unfit for the yoked admission (phase 1.5), so those triplets go to train only.
+
+The channel divergence |PE_world - PE_user| is a DERIVATIVE logged to
+metadata.pe_channel_divergence: it is not a setpoint and not a Tier-0 trigger,
+so a legitimate channel asymmetry never forces PROTECTION through chi
+(chi_contradictions stays 0.0 until the contradiction_tracker, phase 3).
 """
 
-__version__ = "1.5.0"
-__description__ = "Medium layer: consolidation tick, efferent closure, band-entry valence, sleep gating, state append, outcome provenance, restart restore"
+__version__ = "1.6.0"
+__description__ = "Medium layer: consolidation tick, efferent closure, band-entry valence, sleep gating, state append, outcome provenance, PE channel divergence in metadata, restart restore"
 
 import logging
 from dataclasses import replace
@@ -392,6 +397,11 @@ class MediumLayer:
             "outcome_source": "heuristic_surrogate",
             "efferent_fields": list(_EFFERENT_FIELDS),
             "exogenous_fields": exogenous_fields,
+            # Рассинхрон каналов предсказательной ошибки — ПРОИЗВОДНАЯ, только в
+            # лог (не сетпоинт, не Tier 0): |PE_world − PE_user|. На Фазе 0 это
+            # наблюдение за асимметрией (надёжный пользователь / шумный мир), а не
+            # вход в chi_contradictions (его пишет contradiction_tracker, Фаза 3).
+            "pe_channel_divergence": abs(self._pe.pe_world - self._pe.pe_user),
             # Пер-переменная интернализация ко-регуляции (§0.5): по ней рестарт
             # восстанавливает _I без отдельной персистенции производного
             # артефакта. У моков поле None (см. _coreg_internalization_detail).
