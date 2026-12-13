@@ -137,6 +137,12 @@ _LEAF_OVERRIDE_SCENARIOS: dict[str, tuple[str, ...]] = {
     "tier_1.endogenous.micro_sleep_pressure_trigger": ("pre_sleep_micro",),
     "tier_1.endogenous.micro_sleep_interval_ticks": ("pre_sleep_interval",),
     "tier_1.endogenous.micro_sleep_force_delta": ("pre_sleep_interval",),
+    # initial_internet: в сценарии «healthy» ошибки интернета крупные, поэтому
+    # trust["internet"] сходится к theta_min и стартовое значение невидимо.
+    # Изолируем вес: одно интернет-наблюдение (предсказание ещё пустое → вес не
+    # обновляется) масштабирует PE_world на всём прогоне (medium в tick PE не
+    # пересчитывает). Без source-фикса PE_world брался бы по trust["model"].
+    "tier_1.trust.initial_internet": ("trust_internet",),
 }
 
 
@@ -571,6 +577,24 @@ def _scenario_separation(core: HomeostaticCore, ticks: int = 145) -> _Metrics:
     return _collect(core, actions)
 
 
+def _scenario_trust_internet(core: HomeostaticCore, ticks: int = 60) -> _Metrics:
+    """Изолирует начальный вес интернет-канала (§8.5, §8.9).
+
+    Одно наблюдение из интернета с крупной ошибкой при ещё пустом предсказании
+    (``_last_prediction["internet"]`` = None) НЕ обновляет вес доверия, поэтому
+    ``trust["internet"]`` остаётся равным ``initial_internet``. Дальше цикл идёт
+    без новых интернет-наблюдений, и medium-слой пишет один и тот же PE_world =
+    ошибка · trust["internet"] (в tick PE не пересчитывается). Значит финальный
+    ``pe_world`` (и EMA калибровки) прямо масштабируются ``initial_internet`` —
+    так параметр становится наблюдаемым. Без source-фикса PE_world брался бы по
+    ``trust["model"]``, и initial_internet был бы невидим.
+    """
+    _inject_mock(core)
+    core.observe(0.9, "internet", "factual")
+    actions = [core.tick(now_ts=1000.0 + i) for i in range(ticks)]
+    return _collect(core, actions)
+
+
 class _VaryingIntero:
     """Время-зависимая интероцепция: плавный «пилообразный» margin.
 
@@ -605,6 +629,7 @@ _SCENARIOS = {
     "pre_sleep_interval": _scenario_pre_sleep_interval,
     "separation": _scenario_separation,
     "varying": _scenario_varying,
+    "trust_internet": _scenario_trust_internet,
 }
 
 

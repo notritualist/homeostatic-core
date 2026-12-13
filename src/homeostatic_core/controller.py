@@ -27,8 +27,8 @@ supplied outcomes (principle #22): compute_prediction_errors never derives them
 from h_t.
 """
 
-__version__ = "1.5.0"
-__description__ = "Precision-weighted argmin over expected free energy with PE-aware action preference, trust-scaled w_source, tau_confidence, per-variable support wiring and restart restore"
+__version__ = "1.6.0"
+__description__ = "Precision-weighted argmin over expected free energy with PE-aware action preference, trust-scaled w_source, actual-source PE_world weighting, tau_confidence, per-variable support wiring and restart restore"
 
 from collections import deque
 import logging
@@ -300,6 +300,7 @@ class RuleController:
         predicted: Mapping[str, float],
         actual_user: Optional[float],
         actual_world: Optional[float],
+        world_source: str = "model",
     ) -> PredictionError:
         """Считает PE_user и PE_world из ВНЕШНИХ фактических исходов (§8.9).
 
@@ -310,6 +311,13 @@ class RuleController:
 
             PE_user  = |ô_user  − o_user | · w_user_trust
             PE_world = |ô_world − o_world| · w_world_trust
+
+        ``world_source`` — фактический канал наблюдения мира ("internet" или
+        "model"). Вес PE_world берётся как ``trust[world_source]``: при
+        наблюдении из интернета — ``w^{internet}``, из модели — ``w^{model}``.
+        Так ``trust["internet"]`` (и параметр ``initial_internet``) реально
+        читается, а не остаётся write-only. Дефолт "model" — обратная
+        совместимость и прямой вызов в тестах.
 
         ``actual_user`` / ``actual_world`` могут быть ``None``: это значит, что
         соответствующий канал в этом наблюдении НЕ наблюдался. Тогда ошибка
@@ -333,7 +341,13 @@ class RuleController:
         else:
             pe_user = self._pe_user
         if actual_world is not None:
-            pe_world = abs(predicted_world - float(actual_world)) * self._trust.get("model")
+            # Вес доверия мира берётся по ФАКТИЧЕСКОМУ источнику наблюдения
+            # (internet/model), а не хардкодом "model": иначе trust["internet"]
+            # (и параметр initial_internet) обновлялся бы, но никогда не читался.
+            pe_world = (
+                abs(predicted_world - float(actual_world))
+                * self._trust.get(world_source)
+            )
         else:
             pe_world = self._pe_world
         result = PredictionError(pe_user=pe_user, pe_world=pe_world)

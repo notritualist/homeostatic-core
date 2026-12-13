@@ -611,8 +611,10 @@ class HomeostaticCore:
         """Текущие EMA-ошибки калибровки по каналам PE_user / PE_world (§0.8).
 
         Трекер (CalibrationTracker) обновляется из ``observe()`` внешними
-        ошибками. Это read-out для отчёта/лога; kappa_calibration на Фазе 0
-        остаётся в полосе (0.0), пока нет внешнего referent-а |conf−acc|.
+        ошибками. Это read-out для отчёта/лога. Оба канала замкнуты в контур:
+        ``kappa_calibration`` берёт ХУДШИЙ из двух EMA
+        (``max(err_user, err_world)``, §15.2 — обе метрики с порогом < 0.10),
+        поэтому деградация любого канала поднимает позыв к проверке.
         """
         return {
             "pe_user": self._calibration.get_calibration_error_user(),
@@ -689,10 +691,18 @@ class HomeostaticCore:
             predicted_world = self._last_prediction.get("model")
             if predicted_world is None:
                 predicted_world = self._last_prediction.get("internet") or 0.0
+            # Канал-источник наблюдения мира определяет вес доверия (§8.9):
+            # при source="internet" PE_world взвешивается w^{internet}, при
+            # "model" — w^{model}. Раньше здесь был хардкод "model", из-за чего
+            # trust["internet"] (и параметр initial_internet) обновлялся, но
+            # никогда не читался (write-only канал). Для user-наблюдения мир не
+            # наблюдался (actual_world=None), поэтому вес мира не используется.
+            world_source = "model" if source == "user" else source
             self._pe = self._medium.record_prediction_errors(
                 {"user": predicted_user, "world": predicted_world},
                 actual_user,
                 actual_world,
+                world_source=world_source,
             )
             # Калибровка §0.8: кормим трекер ТОЛЬКО наблюдавшимся каналом,
             # чтобы PE_user и PE_world не смешивались (принцип #22 расщеплён).
@@ -700,8 +710,8 @@ class HomeostaticCore:
                 self._calibration.record_pe_user(self._pe.pe_user)
             else:  # internet / model — канал мира
                 self._calibration.record_pe_world(self._pe.pe_world)
-            # Наблюдательная дуга §8.3: из внешнего референта выводим ТОЛЬКО
-            # целевое значение kappa_calibration (ошибка калибровки мира). Оно
+            # Наблюдательная дуга §8.3: из внешнего референта выводим целевое
+            # значение kappa_calibration — ХУДШИЙ из двух каналов калибровки. Оно
             # применяется к h на ближайшем medium-тике (см. tick()).
             # chi_contradictions на Фазе 0 НЕ выводится: это поле пишет только
             # contradiction_tracker (Фаза 3). Рассинхрон каналов PE — производная,
@@ -713,7 +723,13 @@ class HomeostaticCore:
             alpha_obs = min(1.0, self._alpha_observation * gains_now.sensory_precision)
             if gains_now.arousal_gain > 0.7:
                 alpha_obs = min(1.0, alpha_obs * 2.0)
-            target_kappa = self._calibration.get_calibration_error_world()
+            # Худший из двух каналов определяет позыв к проверке (§15.2: обе
+            # метрики калибровки имеют порог < 0.10). Раньше в контур был замкнут
+            # только мир — пользовательский EMA оставался сиротой (write-only).
+            target_kappa = max(
+                self._calibration.get_calibration_error_user(),
+                self._calibration.get_calibration_error_world(),
+            )
             self._pending_kappa += alpha_obs * (target_kappa - self._pending_kappa)
             self._last_prediction[source] = observed
         elif isinstance(observation, str):

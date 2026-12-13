@@ -182,3 +182,28 @@ def test_observe_does_not_leak_pe_channels():
     pe_after_world = core.get_prediction_errors()
     assert pe_after_world.pe_user == pytest.approx(pe_after_user.pe_user)  # не протёк
     assert pe_after_world.pe_world > 0.0
+
+
+# ----------------------------------------------------------------------
+# 7. kappa_calibration = max(err_user, err_world) (§15.2, оба порога < 0.10)
+# ----------------------------------------------------------------------
+def test_kappa_reflects_worst_calibration_channel() -> None:
+    """Наблюдательная дуга замкнута по ХУДШЕМУ каналу калибровки.
+
+    Высокий PE_user при НЕнаблюдавшемся мире (err_world = 0) обязан поднять
+    kappa: раньше в контур был замкнут только мир, и пользовательский EMA
+    оставался сиротой (pe_user_smoothing был инертен).
+    """
+    core = HomeostaticCore(prod_mode=False)
+
+    # PE_user высокий, мир не наблюдался → err_world = 0.
+    core.observe(0.1, "user", "factual")
+    core.observe(0.9, "user", "factual")
+
+    assert core.get_prediction_errors().pe_world == 0.0
+    errs = core.get_calibration_errors()
+    assert errs["pe_user"] > 0.0
+    assert errs["pe_world"] == 0.0
+    # Наблюдательная дуга применяет max(err_user, err_world) — kappa растёт от
+    # пользовательского канала (до фикса оставалась бы 0.0).
+    assert core._pending_kappa > 0.0

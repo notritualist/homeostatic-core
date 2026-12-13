@@ -49,8 +49,8 @@ so a legitimate channel asymmetry never forces PROTECTION through chi
 (chi_contradictions stays 0.0 until the contradiction_tracker, phase 3).
 """
 
-__version__ = "1.7.0"
-__description__ = "Medium layer: consolidation tick, efferent closure, band-entry valence, sleep gating, state append, outcome provenance, PE channel divergence in metadata, restart restore, per-variable support on predicted_next"
+__version__ = "1.8.0"
+__description__ = "Medium layer: consolidation tick, efferent closure, band-entry valence, sleep gating, state append, outcome provenance, PE channel divergence in metadata, source-weighted external PE, restart restore, per-variable support on predicted_next"
 
 import logging
 from dataclasses import replace
@@ -201,6 +201,7 @@ class MediumLayer:
         predicted: Mapping[str, float],
         actual_user: Optional[float],
         actual_world: Optional[float],
+        world_source: str = "model",
     ) -> PredictionError:
         """Пишет внешние исходы в контроллер и сохраняет раздельные PE.
 
@@ -208,6 +209,10 @@ class MediumLayer:
         приходит фактический ответ ко-регулятора и фактический результат мира.
         Сам ``tick`` эту функцию не зовёт — без внешнего референта PE остаются
         нулевыми (принцип #22: внутри контура система себя не оценивает).
+
+        ``world_source`` — фактический канал наблюдения мира ("internet"/"model"):
+        вес PE_world берётся по нему (§8.9), а не хардкодом "model", чтобы
+        ``trust["internet"]`` не был write-only.
 
         Делегирует расчёт в ``controller.compute_prediction_errors`` (формулы
         §8.9 с весами доверия каналов) и запоминает результат в ``_pe``, чтобы
@@ -217,7 +222,7 @@ class MediumLayer:
         # но сигнатура compute_prediction_errors его принимает как reserved).
         h = self._last_h if self._last_h is not None else StateVector()
         self._pe = self._controller.compute_prediction_errors(
-            h, predicted, actual_user, actual_world
+            h, predicted, actual_user, actual_world, world_source=world_source
         )
         return self._pe
 

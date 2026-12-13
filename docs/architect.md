@@ -45,7 +45,7 @@ homeostatic-core/
 │       ├── viability_shield.py    # Hard gate (0.9a): check(h,a,gains,phase) -> ShieldResult
 │       ├── fallback_policy.py     # Predictor-free fallback (0.9a): choose(h) -> Action
 │       ├── trust_scorer.py        # Trust (0.9a): per-query-type weights {user,internet,model,self_probe}, pe_epsilon
-│       ├── controller.py          # RuleController (0.9b/1.1.0): compute_F (§8.1), argmin G(a) with PE_world bonus (§8.2), separate PE, ε-greedy, tick(), positive reinforcement (avg_delta_plus from δ⁺), restore(last_F), coreg property
+│       ├── controller.py          # RuleController (0.9b/1.6.0): compute_F (§8.1), argmin G(a) with PE_world bonus (§8.2), separate PE (PE_world weighted by actual source internet/model), ε-greedy, tick(), positive reinforcement (avg_delta_plus from δ⁺), restore(last_F), coreg property
 │       ├── calibration.py         # CalibrationTracker (0.9b): independent PE_user/PE_world EMA channels against external referents
 │       ├── endogenous.py          # Endogenous activity (0.10a/0.10d): sleep triggers (full_sleep_due/micro_sleep_due §8.8), sleep cycles, update_sleep_pressure, replay by §5 priority, twitches (§4.3), prune/consolidate/recalibrate stubs
 │       ├── artifact_store.py      # Derived-artifact versions (0.10c, V011): save_version/load_latest/load_at_version/rollback(new version, not DELETE)/list_versions

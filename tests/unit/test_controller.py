@@ -238,6 +238,31 @@ def test_pe_user_pe_world_computed(genome):
     assert pe.pe_world == pytest.approx(abs(0.2 - 0.6) * w_model)
 
 
+def test_pe_world_uses_actual_world_source(genome):
+    """PE_world взвешивается весом ФАКТИЧЕСКОГО источника мира (§8.9).
+
+    При ``world_source="internet"`` PE_world берёт ``trust["internet"]``, при
+    "model" — ``trust["model"]``. Раньше был хардкод "model", из-за чего канал
+    ``internet`` (и параметр ``initial_internet``) был write-only.
+    """
+    trust = TrustScorer(genome)
+    trust._weights["internet"] = 0.90
+    trust._weights["model"] = 0.10
+    controller = _make_controller(genome, trust=trust)
+
+    predicted = {"user": 0.0, "world": 0.0}
+    pe_internet = controller.compute_prediction_errors(
+        _in_band_state(), predicted=predicted,
+        actual_user=None, actual_world=1.0, world_source="internet",
+    )
+    pe_model = controller.compute_prediction_errors(
+        _in_band_state(), predicted=predicted,
+        actual_user=None, actual_world=1.0, world_source="model",
+    )
+    assert pe_internet.pe_world == pytest.approx(1.0 * 0.90)
+    assert pe_model.pe_world == pytest.approx(1.0 * 0.10)
+
+
 def test_high_pe_world_prefers_call_model_over_query_user(genome):
     """Высокий PE_world при хорошей модели пользователя → проверка МИРА, не QUERY_USER.
 

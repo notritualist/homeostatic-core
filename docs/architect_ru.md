@@ -45,7 +45,7 @@ homeostatic-core/
 │       ├── viability_shield.py    # Жёсткий гейт (0.9a): check(h,a,gains,phase) → ShieldResult
 │       ├── fallback_policy.py     # Безопасный fallback (0.9a): choose(h) → Action, без predictor/self_model
 │       ├── trust_scorer.py        # Доверие (0.9a): веса по {user,internet,model,self_probe}, pe_epsilon
-│       ├── controller.py          # Контроллер (0.9b/1.1.0): compute_F (§8.1), argmin G(a) с PE_world-бонусом (§8.2), раздельные PE, ε-greedy, tick(), положительное подкрепление (avg_delta_plus из δ⁺), restore(last_F), свойство coreg
+│       ├── controller.py          # Контроллер (0.9b/1.6.0): compute_F (§8.1), argmin G(a) с PE_world-бонусом (§8.2), раздельные PE (PE_world по фактическому source internet/model), ε-greedy, tick(), положительное подкрепление (avg_delta_plus из δ⁺), restore(last_F), свойство coreg
 │       ├── calibration.py         # Калибровка (0.9b): два независимых EMA-канала PE_user/PE_world против внешнего референта
 │       ├── endogenous.py          # Эндогенная активность (0.10a/0.10d): триггеры сна (full_sleep_due/micro_sleep_due §8.8), циклы сна, update_sleep_pressure, replay по приоритету (§5), twitches (§4.3), заглушки prune/consolidate/recalibrate
 │       ├── artifact_store.py      # Версии производных артефактов (0.10c, V011): save_version/load_latest/load_at_version/rollback(новая версия, не DELETE)/list_versions

@@ -41,29 +41,17 @@ KNOWN_INERT: dict[str, tuple[str, str]] = {
         "A",
         "CalibrationTracker._window is assigned but never read (dead field)",
     ),
-    # Initial 'internet' trust weight is updated in observe but never read back:
-    # F uses the 'model' channel for sigma_world and PE_world uses trust.get('model').
-    "tier_1.trust.initial_internet": (
-        "A",
-        "the 'internet' trust weight is updated but never read back (F/PE use 'model')",
-    ),
     # FallbackPolicy (which consumes separation_repair_threshold) is not wired into the
     # HomeostaticCore facade; the controller's repair override uses coreg.needs_repair.
     "tier_1.fallback.separation_repair_threshold": (
         "A",
         "FallbackPolicy is not wired into the live facade (repair uses coreg.needs_repair)",
     ),
-    # The user calibration channel (get_calibration_error_user) is computed but NOT
-    # consumed by the loop: only get_calibration_error_world feeds pending_kappa.
-    # So pe_user_smoothing only shapes a read-out EMA, not behaviour.
-    "tier_1.prediction_error.pe_user_smoothing": (
-        "A",
-        "user calibration channel is not consumed by the loop (only world feeds kappa)",
-    ),
-    # NOTE: sigma_self/sigma_world {initial,target}_support are no longer inert.
-    # HeuristicTransition.predict now scales SELF_PROBE/SAFE_PROBE (sigma_self) and
-    # CALL_MODEL/CALL_INTERNET (sigma_world) by CoregulationManager.regulatory_support,
-    # symmetrically to QUERY_USER (sigma_user). They were removed from this registry.
+    # NOTE (P1 fix): pe_user_smoothing and initial_internet are no longer inert.
+    # - pe_user_smoothing: kappa_calibration now takes max(err_user, err_world), so the
+    #   user calibration EMA feeds the loop too.
+    # - initial_internet: PE_world is weighted by the actual observation source
+    #   (trust["internet"] for source="internet"), so the internet trust channel is read.
     # --- Class B: scenario gap (NOT a wiring defect) — deterministic exercise
     #     is fragile: the query_user affiliation bonus is masked by repair override /
     #     tiebreaker; and sp_delta at the 500-tick interval lands far from the

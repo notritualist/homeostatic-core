@@ -1,5 +1,15 @@
 # Development Log (Summary)
 
+## 2026-12-13 — Fix: calibration closed on both channels + world weighted by actual source
+
+- **problem (observational arc §8.3):** the separate calibration was split at the write level but closed into the loop only on the world channel: `kappa_calibration = get_calibration_error_world()`. The user EMA (`get_calibration_error_user`) was read only in `get_calibration_errors()` → `pe_user_smoothing` inert. Also `observe(source="internet")` updated `trust["internet"]`, while PE_world and `compute_F` hardcoded `trust.get("model")` → the `internet` channel was write-only (`initial_internet` dead).
+- **`__init__.py` (facade):** `target_kappa = max(err_user, err_world)` — the worst channel drives the urge to check (§15.2: both calibration metrics target < 0.10). The user EMA is now closed into the loop.
+- **`controller.py` (1.6.0):** `compute_prediction_errors(..., world_source="model")` — PE_world is weighted by `trust[world_source]` (internet/model), not hardcoded "model". **`medium_layer.py` (1.8.0):** `record_prediction_errors(..., world_source="model")` forwards the source. **`observe()`:** `world_source = "model" if source == "user" else source`.
+- **`tests/known_inert.py`:** removed `pe_user_smoothing` and `initial_internet` (class A closed). **`test_genome_params_effective.py`:** new `trust_internet` scenario (one internet observation with an empty prediction → trust = initial → scales PE_world). **`harness.py` (A10):** `collapsed(...)` accepts `world_source`.
+- **tests:** `test_facade::test_kappa_reflects_worst_calibration_channel`, `test_controller::test_pe_world_uses_actual_world_source`. Checks: `pytest tests/` → **373 passed, 5 xfailed**.
+- **left on purpose:** the `sigma_world → "model"` F mapping (`_EPISTEMIC_SOURCE_CHANNEL`) is untouched: `sigma_world` is a single field reduced by both CALL_MODEL and CALL_INTERNET; per-source tracking is not needed (the spec treats "world" as one channel, §8.1 q(i)=world).
+
+
 ## 2026-12-13 — Ontogeny: per-variable support in probe actions (a third of ontogeny)
 
 - **problem:** `sigma_self/world.{initial,target}_support` were inert: support scaled only QUERY_USER, while SELF_PROBE/SAFE_PROBE/CALL_MODEL/CALL_INTERNET reduced `sigma_*` by FIXED amounts with no support multiplier. `_I` meanwhile grew for all three variables via `advance_internalization`, so autonomy rose only in "ask the user" — "probe self" and "check world" never became autonomous (effect did not shrink with experience). `regulatory_support(variable)` (per-variable `_I`) was never called from the live loop.

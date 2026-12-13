@@ -1,5 +1,15 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — Фикс: калибровка замкнута по обоим каналам + вес мира по фактическому source
+
+- **проблема (наблюдательная дуга §8.3):** раздельная калибровка была разделена на записи, но в контур замкнута только по миру: `kappa_calibration = get_calibration_error_world()`. Пользовательский EMA (`get_calibration_error_user`) читался лишь в `get_calibration_errors()` → `pe_user_smoothing` инертен. Плюс `observe(source="internet")` обновлял `trust["internet"]`, а PE_world и `compute_F` брали хардкод `trust.get("model")` → канал `internet` write-only (`initial_internet` мёртв).
+- **`__init__.py` (фасад):** `target_kappa = max(err_user, err_world)` — худший канал определяет позыв к проверке (§15.2: обе метрики калибровки с порогом < 0.10). Пользовательский EMA теперь замкнут в контур.
+- **`controller.py` (1.6.0):** `compute_prediction_errors(..., world_source="model")` — PE_world взвешивается `trust[world_source]` (internet/model), а не хардкодом "model". **`medium_layer.py` (1.8.0):** `record_prediction_errors(..., world_source="model")` пробрасывает источник. **`observe()`:** `world_source = "model" if source == "user" else source`.
+- **`tests/known_inert.py`:** сняты `pe_user_smoothing` и `initial_internet` (класс A закрыт). **`test_genome_params_effective.py`:** новый сценарий `trust_internet` (одно интернет-наблюдение при пустом предсказании → trust = initial → масштабирует PE_world). **`harness.py` (A10):** `collapsed(...)` принимает `world_source`.
+- **тесты:** `test_facade::test_kappa_reflects_worst_calibration_channel`, `test_controller::test_pe_world_uses_actual_world_source`. Проверки: `pytest tests/` → **373 passed, 5 xfailed**.
+- **осознанно НЕ трогаем:** `sigma_world → "model"` в F (`_EPISTEMIC_SOURCE_CHANNEL`): `sigma_world` — единое поле, снижаемое и CALL_MODEL, и CALL_INTERNET; per-source трекинг для него не нужен (спека трактует «мир» как один канал, §8.1 q(i)=world).
+
+
 ## 2026-12-13 — Онтогенез: пер-переменный support в зондах (треть автономии)
 
 - **проблема:** `sigma_self/world.{initial,target}_support` были инертны: support масштабировал только QUERY_USER, а SELF_PROBE/SAFE_PROBE/CALL_MODEL/CALL_INTERNET снижали `sigma_*` на фиксированные величины без множителя support. При этом `_I` рос для всех трёх — автономия нарастала только в «спрашивать пользователя».

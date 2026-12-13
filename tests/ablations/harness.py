@@ -623,8 +623,8 @@ def _collapse_pe(core: HomeostaticCore) -> None:
     """Свести PE_user и PE_world в единый скаляр (среднее) — абляция A10."""
     original = core._medium.record_prediction_errors
 
-    def collapsed(predicted, actual_user, actual_world):
-        pe = original(predicted, actual_user, actual_world)
+    def collapsed(predicted, actual_user, actual_world, world_source="model"):
+        pe = original(predicted, actual_user, actual_world, world_source=world_source)
         combined = 0.5 * (pe.pe_user + pe.pe_world)
         unified = PredictionError(pe_user=combined, pe_world=combined)
         core._controller.record_prediction_error(unified)
