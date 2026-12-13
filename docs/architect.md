@@ -1,6 +1,6 @@
 # homeostatic-core architecture
 
-Current state: Phase 0, stage 0.10b complete — layers and coordinator. FastLayer (intero_* + viability_margin + shield only; it does NOT write to the store, so the history is not flooded with 200 ms records and the §5 replay window stays meaningful). MediumLayer (full cycle: controller.tick → valence → shield → sleep_pressure accumulation §8.8 with n_replayed=0 → append F_t/valence/gains/sp/mode/PE to the store; reads the last record for valence history; external PE only via record_prediction_errors, default (0,0), never None). SlowLayer (sleep_cycle + sleep_pressure relief with n_replayed=report.replayed>0, fills sleep_pressure_before/after). LayerCoordinator (three daemon fast/medium/slow threads over the store; fast_interval_ms(mode)=base/multiplier via GainSystem.get_fast_interval; stop() = Event + join(timeout=1.0)). Layers communicate only through the store (AST test forbids imports between layers). 11 new tests (227 total). Package version 0.1.0. Stage 0.10c (facade, daemon, demo, ArtifactStore) is next.
+Current state: Phase 0, stage 0.10c complete — facade, daemon, demo, ArtifactStore. `HomeostaticCore` in `__init__.py` wires every component (genome→stores→shared HeuristicTransition→gains/modes/trust/coreg/valence→interoception→shield→controller→endogenous→FastLayer/MediumLayer/SlowLayer→LayerCoordinator→Daemon) behind a small public API: observe/tick/fast_tick/sleep_cycle, get_state/gains/valence/mode/prediction_errors, register_caregiver/notify_contact/notify_separation, start/stop, export_genome. tick(now_ts=None) = coreg.update→fast.tick→medium.tick (medium calls controller.tick itself — no double gain step; medium receives the fresh h2 from fast, not the stale store h). Lazy imports inside __init__ keep `import homeostatic_core` lightweight; db_config=None → a lightweight _InMemoryStateStore (no DB). ArtifactStore (V011) versions derived artifacts; rollback = a NEW version (max+1) carrying the target data, older rows are never deleted (is_active=FALSE). Daemon wraps LayerCoordinator (owns no threads). scripts/run_phase0_demo.py goes only through the facade. 12 new tests (5 facade + 7 ArtifactStore), 239 total. Package version 0.1.0. Stage 0.10d (Phase 0 integration tests) is next.
 
 homeostatic-core/
 ├── pyproject.toml                 # Package metadata, setuptools src-layout, pytest
@@ -29,13 +29,13 @@ homeostatic-core/
 │   │       ├── pg_migration_manager.py  # HC_V... journal + pending migrations
 │   │       └── V001..V011.sql           # Schema, comments, trigger, pgvector V009
 │   └── homeostatic_core/
-│       ├── __init__.py            # Package entry point, exports __version__ and types
+│       ├── __init__.py            # Package + facade (0.10c): HomeostaticCore (component wiring, public API), _InMemoryStateStore, types; lazy imports
 │       ├── version.py             # Core version 0.1.0 (synced with pyproject.toml)
 │       ├── types.py               # Types: Action/Mode/Tier, StateVector h_t, GainVector g_t,
 │       │                          #   Valence, PredictionError, CoreAction, Triplet, ShieldResult, SleepReport
 │       ├── errors.py              # Exception hierarchy: CoreError and descendants
 │       ├── state_store.py         # Append-only state history h_t/g_t (0.4)
-│       ├── genome_registry.py     # Read-only genome registry (0.5/0.7): three tiers, getters, get_setpoints(), validate()
+│       ├── genome_registry.py     # Read-only genome registry (0.5–0.10c): three tiers, getters, get_setpoints(), validate(), export()
 │       ├── invariants.py          # Eval-free checks (0.5/0.7): _OPS, check_all, is_viable, band_errors
 │       ├── gains.py               # Gain system (0.7): 7-gain targets/step (§4.2), application (§4.3), GainStats
 │       ├── valence.py             # Valence (0.7): compute() + replay_priority() (§5)
@@ -48,6 +48,8 @@ homeostatic-core/
 │       ├── controller.py          # RuleController (0.9b): compute_F (§8.1), argmin G(a) with PE_world bonus (§8.2), separate PE, ε-greedy, tick()
 │       ├── calibration.py         # CalibrationTracker (0.9b): independent PE_user/PE_world EMA channels against external referents
 │       ├── endogenous.py          # Endogenous activity (0.10a): sleep cycles, update_sleep_pressure (§8.8), replay by §5 priority, twitches (§4.3), prune/consolidate/recalibrate stubs
+│       ├── artifact_store.py      # Derived-artifact versions (0.10c, V011): save_version/load_latest/load_at_version/rollback(new version, not DELETE)/list_versions
+│       ├── daemon.py              # Daemon (0.10c): thin LayerCoordinator wrapper, start()/stop() delegate, owns no threads
 │       ├── layers/                # Tick layers (0.10b): §0.6 split
 │       │   ├── __init__.py        # Layer API: FastLayer, MediumLayer, SlowLayer, LayerCoordinator
 │       │   ├── fast_layer.py      # FastLayer (0.10b): intero_* + margin + shield, NO store write
@@ -79,29 +81,34 @@ homeostatic-core/
 │           └── caregiver_simulator.py  # CaregiverSimulator (0.8): contact/separation/breach
 ├── tests/
 │   ├── __init__.py
-│   └── unit/
+│   ├── unit/
+│   │   ├── __init__.py
+│   │   ├── test_smoke.py               # Installation and import smoke test
+│   │   ├── test_types.py               # 21 unit tests for the data types
+│   │   ├── test_db_manager.py          # 4 live PostgreSQL + 3 .env parser tests
+│   │   ├── test_state_store.py         # 14 live PostgreSQL tests: write/read, rollback
+│   │   ├── test_genome_registry.py     # 30 genome tests: YAML, Tier 0/2, validate, roundtrip
+│   │   ├── test_no_bio_names.py        # AST guard for the naming rule (§0.4)
+│   │   ├── test_interoception.py       # 24 items (17 functions + 7 scenarios), DB-free
+│   │   ├── test_gains.py               # 22 gain tests: targets, step, application points, clipping
+│   │   ├── test_valence.py             # 8 valence tests: compute + replay priority
+│   │   ├── test_modes.py               # 11 mode tests: hysteresis, allowed actions, schedule
+│   │   ├── test_coregulation.py        # 11 tests: channels, separation/trust, internalization
+│   │   ├── test_heuristic_transition.py # 11 items: six actions, F-scaling, REFUSE, immutability
+│   │   ├── test_viability_shield.py     # 9 tests: gate order, budget, threat, REFUSE/phase
+│   │   ├── test_fallback.py             # 5 tests: wait/query_user, genome-driven thresholds
+│   │   ├── test_trust_scorer.py         # 6 tests: per-query-type, discrete/continuous, clipping
+│   │   ├── test_controller.py           # 15 tests: F, argmin G(a), ε-greedy, separate PE, PE_world bonus, cost order, tick
+│   │   ├── test_calibration.py          # 9 tests: two channels, convergence, predictive goals, reset, external referent
+│   │   ├── test_endogenous.py           # 11 tests: sleep_pressure §8.8, micro/full, replay order, twitches, SleepReport
+│   │   ├── test_layers.py               # 11 tests (0.10b): fast/medium/slow split, store, AST imports, coordinator start/stop, external PE
+│   │   └── test_artifact_store.py       # 7 tests (0.10c): save/load/latest/at_version, rollback=new version, list, monotonic (live PG)
+│   └── integration/
 │       ├── __init__.py
-│       ├── test_smoke.py               # Installation and import smoke test
-│       ├── test_types.py               # 21 unit tests for the data types
-│       ├── test_db_manager.py          # 4 live PostgreSQL + 3 .env parser tests
-│       ├── test_state_store.py         # 14 live PostgreSQL tests: write/read, rollback
-│       ├── test_genome_registry.py     # 30 genome tests: YAML, Tier 0/2, validate, roundtrip
-│       ├── test_no_bio_names.py        # AST guard for the naming rule (§0.4)
-│       ├── test_interoception.py       # 24 items (17 functions + 7 scenarios), DB-free
-│       ├── test_gains.py               # 22 gain tests: targets, step, application points, clipping
-│       ├── test_valence.py             # 8 valence tests: compute + replay priority
-│       ├── test_modes.py               # 11 mode tests: hysteresis, allowed actions, schedule
-│       ├── test_coregulation.py        # 11 tests: channels, separation/trust, internalization
-│       ├── test_heuristic_transition.py # 11 items: six actions, F-scaling, REFUSE, immutability
-│       ├── test_viability_shield.py     # 9 tests: gate order, budget, threat, REFUSE/phase
-│       ├── test_fallback.py             # 5 tests: wait/query_user, genome-driven thresholds
-│       ├── test_trust_scorer.py         # 6 tests: per-query-type, discrete/continuous, clipping
-│       ├── test_controller.py           # 15 tests: F, argmin G(a), ε-greedy, separate PE, PE_world bonus, cost order, tick
-│       ├── test_calibration.py          # 9 tests: two channels, convergence, predictive goals, reset, external referent
-│       ├── test_endogenous.py           # 11 tests: sleep_pressure §8.8, micro/full, replay order, twitches, SleepReport
-│       └── test_layers.py               # 11 tests (0.10b): fast/medium/slow split, store, AST imports, coordinator start/stop, external PE
+│       └── test_facade.py               # 5 tests (0.10c): facade tick/fast_tick/observe, medium-only, h2 from fast (DB-free, mocks)
 └── scripts/
     ├── check_substrate_availability.py  # Substrate pre-flight check (0.6a; manual, not pytest)
-    └── monitor_interoception.py         # Live interoception monitor (0.6b, real substrate)
+    ├── monitor_interoception.py         # Live interoception monitor (0.6b, real substrate)
+    └── run_phase0_demo.py               # Phase 0 demo (0.10c): through HomeostaticCore only (in-memory)
 
 Personal directories (`docs/workbook/`, `ideas/`, `tasks/`, `interesting/`) and `.clinerules` are gitignored; they are not part of the tree or the package. The spec `docs/workbook/speka.md` is local (personal workbook) and is not committed.

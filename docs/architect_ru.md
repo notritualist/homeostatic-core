@@ -1,6 +1,6 @@
 # Архитектура homeostatic-core
 
-Текущее состояние: Фаза 0, этап 0.10b завершён — слои и координатор. FastLayer (только intero_* + viability_margin + щит; НЕ пишет в store, чтобы не заливать историю 200-мс записями и не портить окно replay §5). MediumLayer (полный цикл: controller.tick → valence → shield → накопление sleep_pressure §8.8 с n_replayed=0 → запись F_t/valence/gains/sp/mode/PE в state_store; читает последнюю запись для истории валентности; внешние PE — только через record_prediction_errors, дефолт (0,0), никогда None). SlowLayer (sleep_cycle + разгрузка sleep_pressure с n_replayed=report.replayed>0, заполняет sleep_pressure_before/after). LayerCoordinator (три daemon-потока fast/medium/slow через state_store; fast_interval_ms(mode)=база/множитель через GainSystem.get_fast_interval; stop() — Event + join(timeout=1.0)). Общение слоёв только через state_store (AST-тест запрещает импорты между слоями). 11 новых тестов (227 всего). Пакет 0.1.0. Этап 0.10c (фасад, демон, демо, ArtifactStore) впереди.
+Текущее состояние: Фаза 0, этап 0.10c завершён — фасад, демон, демо, ArtifactStore. `HomeostaticCore` в `__init__.py` собирает все компоненты (геном→хранилища→общий HeuristicTransition→gains/modes/trust/coreg/valence→интероцепция→щит→контроллер→эндогенная активность→FastLayer/MediumLayer/SlowLayer→LayerCoordinator→Daemon) и даёт публичный API: `observe/tick/fast_tick/sleep_cycle`, `get_state/gains/valence/mode/prediction_errors`, `register_caregiver/notify_contact/notify_separation`, `start/stop`, `export_genome`. `tick(now_ts=None)` = coreg.update→fast.tick→medium.tick (medium сам зовёт controller.tick — без двойного шага gains; medium получает свежий h2 от fast, а не старое h из store). Ленивые импорты внутри `__init__` держат `import homeostatic_core` лёгким; `db_config=None` → лёгкий `_InMemoryStateStore` (без БД). `ArtifactStore` (V011) версионирует производные артефакты; rollback = НОВАЯ версия (max+1) с данными цели, старые строки не удаляются (is_active=FALSE). `Daemon` — обёртка над LayerCoordinator (своих потоков нет). `scripts/run_phase0_demo.py` работает только через фасад. 12 новых тестов (5 фасадных + 7 ArtifactStore), всего 239. Пакет 0.1.0. Этап 0.10d (интеграционные тесты Фазы 0) впереди.
 
 homeostatic-core/
 ├── pyproject.toml                 # Метаданные пакета, setuptools src-layout, pytest
@@ -29,13 +29,13 @@ homeostatic-core/
 │   │       ├── pg_migration_manager.py  # Журнал HC_V... и применение миграций
 │   │       └── V001..V011.sql           # Схема, комментарии, триггер, pgvector V009
 │   └── homeostatic_core/
-│       ├── __init__.py            # Точка входа пакета, экспортирует __version__ и типы
+│       ├── __init__.py            # Пакет+фасад (0.10c): HomeostaticCore (сборка компонентов, публичный API), _InMemoryStateStore, типы; ленивые импорты
 │       ├── version.py             # Версия ядра 0.1.0 (синхронизирована с pyproject.toml)
 │       ├── types.py               # Типы: Action/Mode/Tier, StateVector h_t, GainVector g_t,
 │       │                          #   Valence, PredictionError, CoreAction, Triplet, ShieldResult, SleepReport
 │       ├── errors.py              # Иерархия исключений: CoreError и наследники
 │       ├── state_store.py         # Append-only история версий h_t/g_t (0.4)
-│       ├── genome_registry.py     # Read-only реестр генома (0.5/0.7): три Tier, геттеры, get_setpoints(), validate()
+│       ├── genome_registry.py     # Read-only реестр генома (0.5–0.10c): три Tier, геттеры, get_setpoints(), validate(), export()
 │       ├── invariants.py          # Проверки без eval (0.5/0.7): _OPS, check_all, is_viable, band_errors
 │       ├── gains.py               # Система усилений (0.7): 7 целей/шаг (§4.2), применение (§4.3), GainStats
 │       ├── valence.py             # Валентность (0.7): compute() + replay_priority() (§5)
@@ -48,6 +48,8 @@ homeostatic-core/
 │       ├── controller.py          # Контроллер (0.9b): compute_F (§8.1), argmin G(a) с PE_world-бонусом (§8.2), раздельные PE, ε-greedy, tick()
 │       ├── calibration.py         # Калибровка (0.9b): два независимых EMA-канала PE_user/PE_world против внешнего референта
 │       ├── endogenous.py          # Эндогенная активность (0.10a): циклы сна, update_sleep_pressure (§8.8), replay по приоритету (§5), twitches (§4.3), заглушки prune/consolidate/recalibrate
+│       ├── artifact_store.py      # Версии производных артефактов (0.10c, V011): save_version/load_latest/load_at_version/rollback(новая версия, не DELETE)/list_versions
+│       ├── daemon.py              # Daemon (0.10c): тонкая обёртка LayerCoordinator, start()/stop() делегируют, своих потоков нет
 │       ├── layers/                # Слои тика (0.10b): разделение §0.6
 │       │   ├── __init__.py        # API слоёв: FastLayer, MediumLayer, SlowLayer, LayerCoordinator
 │       │   ├── fast_layer.py      # FastLayer (0.10b): intero_* + margin + щит, БЕЗ записи в store
@@ -79,29 +81,34 @@ homeostatic-core/
 │           └── caregiver_simulator.py  # CaregiverSimulator (0.8): contact/separation/breach
 ├── tests/
 │   ├── __init__.py
-│   └── unit/
+│   ├── unit/
+│   │   ├── __init__.py
+│   │   ├── test_smoke.py               # Smoke: установка и импорт
+│   │   ├── test_types.py               # 21 тест типов: дефолты, сериализация, clamp, группы
+│   │   ├── test_db_manager.py          # 4 живых теста PostgreSQL + 3 теста парсера .env
+│   │   ├── test_state_store.py         # 14 живых тестов PostgreSQL: запись/чтение, rollback
+│   │   ├── test_genome_registry.py     # 30 тестов генома: YAML, Tier 0/2, validate, roundtrip
+│   │   ├── test_no_bio_names.py        # AST-проверка правила имён (§0.4)
+│   │   ├── test_interoception.py       # 24 item (17 функций + 7 сценариев), без БД
+│   │   ├── test_gains.py               # 22 теста: цели, шаг, точки применения, клип
+│   │   ├── test_valence.py             # 8 тестов: compute + replay priority
+│   │   ├── test_modes.py               # 11 тестов: гистерезис, allowed_actions, schedule
+│   │   ├── test_coregulation.py        # 11 тестов: каналы, separation/trust, интернализация
+│   │   ├── test_heuristic_transition.py # 11 item: 6 действий, F-масштаб, REFUSE, неизменяемость
+│   │   ├── test_viability_shield.py     # 9 тестов: порядок гейта, бюджет, threat, REFUSE/phase
+│   │   ├── test_fallback.py             # 5 тестов: wait/query_user, пороги из генома
+│   │   ├── test_trust_scorer.py         # 6 тестов: per-query-type, дискрет/непрерыв, клип
+│   │   ├── test_controller.py           # 15 тестов: F, argmin G(a), ε-greedy, раздельные PE, PE_world-бонус, порядок C(a), tick
+│   │   ├── test_calibration.py          # 9 тестов: два канала, сходимость, предсказательные цели, reset, внешний референт
+│   │   ├── test_endogenous.py           # 11 тестов: sleep_pressure §8.8, micro/full, replay-порядок, twitches, SleepReport
+│   │   ├── test_layers.py               # 11 тестов (0.10b): fast/medium/slow split, store, AST-импорты, coordinator start/stop, внешние PE
+│   │   └── test_artifact_store.py       # 7 тестов (0.10c): save/load/latest/at_version, rollback=новая версия, list, монотонность (live PG)
+│   └── integration/
 │       ├── __init__.py
-│       ├── test_smoke.py               # Smoke: установка и импорт
-│       ├── test_types.py               # 21 тест типов: дефолты, сериализация, clamp, группы
-│       ├── test_db_manager.py          # 4 живых теста PostgreSQL + 3 теста парсера .env
-│       ├── test_state_store.py         # 14 живых тестов PostgreSQL: запись/чтение, rollback
-│       ├── test_genome_registry.py     # 30 тестов генома: YAML, Tier 0/2, validate, roundtrip
-│       ├── test_no_bio_names.py        # AST-проверка правила имён (§0.4)
-│       ├── test_interoception.py       # 24 item (17 функций + 7 сценариев), без БД
-│       ├── test_gains.py               # 22 теста: цели, шаг, точки применения, клип
-│       ├── test_valence.py             # 8 тестов: compute + replay priority
-│       ├── test_modes.py               # 11 тестов: гистерезис, allowed_actions, schedule
-│       ├── test_coregulation.py        # 11 тестов: каналы, separation/trust, интернализация
-│       ├── test_heuristic_transition.py # 11 item: 6 действий, F-масштаб, REFUSE, неизменяемость
-│       ├── test_viability_shield.py     # 9 тестов: порядок гейта, бюджет, threat, REFUSE/phase
-│       ├── test_fallback.py             # 5 тестов: wait/query_user, пороги из генома
-│       ├── test_trust_scorer.py         # 6 тестов: per-query-type, дискрет/непрерыв, клип
-│       ├── test_controller.py           # 15 тестов: F, argmin G(a), ε-greedy, раздельные PE, PE_world-бонус, порядок C(a), tick
-│       ├── test_calibration.py          # 9 тестов: два канала, сходимость, предсказательные цели, reset, внешний референт
-│       ├── test_endogenous.py           # 11 тестов: sleep_pressure §8.8, micro/full, replay-порядок, twitches, SleepReport
-│       └── test_layers.py               # 11 тестов (0.10b): fast/medium/slow split, store, AST-импорты, coordinator start/stop, внешние PE
+│       └── test_facade.py               # 5 тестов (0.10c): tick/fast_tick/observe фасада, medium-only, h2 от fast (без БД, моки)
 └── scripts/
     ├── check_substrate_availability.py  # Предполётный чек субстрата (0.6a; ручной, не pytest)
-    └── monitor_interoception.py         # Живой монитор интероцепции (0.6b, реальное железо)
+    ├── monitor_interoception.py         # Живой монитор интероцепции (0.6b, реальное железо)
+    └── run_phase0_demo.py               # Демо Фазы 0 (0.10c): только через HomeostaticCore (in-memory)
 
 Личные каталоги (`docs/workbook/`, `ideas/`, `tasks/`, `interesting/`) и `.clinerules` — в `.gitignore`; в дерево и в пакет не входят. Спецификация `docs/workbook/speka.md` — локальная (личный workbook), не коммитится.

@@ -16,7 +16,7 @@ homeostatic_core.hc_genome_registry (V002). The column tier is a technical
 NOT NULL filler for version/generation, not a semantic Tier 0.
 """
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"
 __description__ = "Read-only three-tier genome registry with explicit validation"
 
 import copy
@@ -1193,6 +1193,20 @@ class GenomeRegistry:
         if not isinstance(items, list):
             raise ConfigError("tier_2.items must be a list")
         return copy.deepcopy(items)
+
+    # ------------------------------------------------------------------
+    # Экспорт (Фаза 0.10c: export_genome фасада)
+    # ------------------------------------------------------------------
+    def export(self) -> dict[str, Any]:
+        """Возвращает полную копию загруженного генома как обычный словарь.
+
+        Это deepcopy внутреннего словаря: вызывающий код получает независимый
+        снимок, пригодный для JSON/YAML-сериализации и для протокола
+        репродукции (Фаза 3). Сам реестр остаётся read-only: изменение
+        возвращённого словаря не влияет на внутреннее состояние.
+        """
+        self.ensure_loaded()
+        return copy.deepcopy(self._data)
 
 
 __all__ = [

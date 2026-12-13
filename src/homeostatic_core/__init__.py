@@ -1,11 +1,28 @@
 """
 src/homeostatic_core/__init__.py
 
-Public entry point of the homeostatic-core package.
-Exports the core version and the shared data types of the loop,
-so callers can simply write ``from homeostatic_core import Action``.
+Public entry point of the homeostatic-core package (stage 0.10c facade).
+
+The package exposes the shared data types and the top-level facade
+``HomeostaticCore``. The facade wires every component of the loop (genome,
+stores, gains, modes, trust, co-regulation, valence, controller, endogenous
+activity, the three layers, the coordinator and the daemon) behind a small
+public API: observe/tick/fast_tick/sleep_cycle, state read-outs (state, gains,
+valence, mode, prediction errors), caregiver events, start/stop and genome
+export.
+
+``import homeostatic_core`` stays lightweight: the facade performs every heavy
+import (psycopg, sensors, layers) lazily inside ``HomeostaticCore.__init__``, so
+a bare import pulls only ``types`` and ``version``.
 """
 
+import logging
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Optional
+
+from .errors import ConfigError, ReadOnlyError, StorageError
 from .types import (
     ACTIVE_ACTIONS,
     RESERVED_ACTIONS,
@@ -25,7 +42,465 @@ from .types import (
 from .version import __version__
 
 __description__ = "Homeostatic core package"
+
+# Логгер для модуля фасада
+logger = logging.getLogger(__name__)
+
+
+def _resolve_config_path(
+    config_dir: str | None, filename: str, default_path: Any
+) -> str:
+    """Возвращает путь к конфигу: из config_dir, иначе встроенный по умолчанию.
+
+    Если ``config_dir`` задан и содержит ``filename`` — берём его; иначе
+    откатываемся на встроенный путь пакета. Так фасад работает и с внешним
+    каталогом конфигов, и «из коробки».
+    """
+    if config_dir:
+        candidate = Path(config_dir) / filename
+        if candidate.is_file():
+            return str(candidate)
+    return str(default_path)
+
+
+@dataclass
+class _MemoryRecord:
+    """Запись in-memory истории (аналог StateRecord без склада БД).
+
+    Содержит ровно те поля, которые читают слои и фасад: id, tick, векторы
+    h/g, F_t, валентность, режим, PE, тип события, родителя и метаданные.
+    """
+
+    id: int
+    tick: int
+    h: StateVector
+    g: GainVector
+    F_t: float
+    valence: Valence
+    mode: Mode
+    pe: PredictionError
+    event_type: str
+    parent_id: Optional[int] = None
+    metadata: Optional[dict[str, Any]] = None
+
+
+class _InMemoryStateStore:
+    """Лёгкий append-only журнал в памяти для запуска без БД.
+
+    Полностью повторяет контракт StateStore, который используют слои:
+    ``write / read_full_latest / read_latest / read_at / history / count /
+    rollback``. Нужен, чтобы ``HomeostaticCore(db_config=None)`` работал без
+    PostgreSQL (демо и лёгкий запуск). Откат запрещён при ``prod_mode=True``,
+    как и в StateStore (§0.5).
+    """
+
+    def __init__(self, prod_mode: bool = True) -> None:
+        self._prod = prod_mode
+        self._records: list[_MemoryRecord] = []
+        self._next_id = 1
+
+    @property
+    def prod_mode(self) -> bool:
+        """True, если журнал в боевом режиме (откат запрещён)."""
+        return self._prod
+
+    def write(
+        self,
+        tick: int,
+        h: StateVector,
+        g: GainVector,
+        F_t: float,
+        valence: Valence,
+        mode: Mode,
+        pe: Optional[PredictionError] = None,
+        event_type: str = "medium",
+        metadata: Optional[dict[str, Any]] = None,
+        parent_id: Optional[int] = None,
+    ) -> int:
+        """Дописывает версию и возвращает её id. ``pe`` никогда не None."""
+        if pe is None:
+            pe = PredictionError(0.0, 0.0)
+        record = _MemoryRecord(
+            id=self._next_id,
+            tick=int(tick),
+            h=h,
+            g=g,
+            F_t=float(F_t),
+            valence=valence,
+            mode=mode,
+            pe=pe,
+            event_type=event_type,
+            parent_id=parent_id,
+            metadata=metadata,
+        )
+        self._records.append(record)
+        self._next_id += 1
+        return record.id
+
+    def read_full_latest(self) -> Optional[_MemoryRecord]:
+        """Последняя запись или None, если журнал пуст."""
+        return self._records[-1] if self._records else None
+
+    def read_latest(self) -> Optional[tuple[int, StateVector]]:
+        """(id, h_t) последней записи или None."""
+        record = self.read_full_latest()
+        return None if record is None else (record.id, record.h)
+
+    def read_at(self, version_id: int) -> Optional[StateVector]:
+        """Вектор состояния записи с данным id или None."""
+        for record in self._records:
+            if record.id == version_id:
+                return record.h
+        return None
+
+    def history(self, limit: int = 100) -> list[_MemoryRecord]:
+        """Последние записи, новые первыми (как StateStore.history)."""
+        if limit <= 0:
+            raise ValueError(f"history limit must be positive, got {limit}")
+        return list(reversed(self._records))[:limit]
+
+    def count(self) -> int:
+        """Общее число записей."""
+        return len(self._records)
+
+    def rollback(self, version_id: int) -> StateVector:
+        """Append-only откат (только при prod_mode=False), как StateStore."""
+        if self._prod:
+            logger.warning(
+                "In-memory rollback of version %s rejected: production mode",
+                version_id,
+            )
+            raise ReadOnlyError(
+                "rollback forbidden in production: history is irreversible"
+            )
+        target = None
+        for record in self._records:
+            if record.id == version_id:
+                target = record
+                break
+        if target is None:
+            raise StorageError(f"state version not found: {version_id}")
+        tip = self._records[-1]
+        self.write(
+            tick=tip.tick + 1,
+            h=target.h,
+            g=target.g,
+            F_t=target.F_t,
+            valence=target.valence,
+            mode=target.mode,
+            pe=target.pe,
+            event_type="rollback",
+            metadata={"rolled_back_to": version_id, "previous_tip": tip.id},
+            parent_id=tip.id,
+        )
+        return target.h
+
+
+class HomeostaticCore:
+    """Фасад ядра: собирает все компоненты и даёт публичный API (§10.10c).
+
+    Параметры конструктора:
+
+    - ``config_dir`` — каталог с ``genome.yaml`` / ``interoception_config.yaml``
+      / ``coregulation_config.yaml``; при None или отсутствии файла берутся
+      встроенные конфиги пакета.
+    - ``db_config`` — путь к ``postgres_config.yaml``. Если задан — боевой
+      ``StateStore``/``ArtifactStore`` на PostgreSQL (схему должен подготовить
+      вызывающий: ``CoreDBManager.ensure_schema_ready()``). Если None — лёгкий
+      in-memory журнал, БД не нужна (демо/тесты).
+    - ``prod_mode`` — True по умолчанию: откат живого состояния запрещён (§0.5).
+
+    Порядок сборки повторяет архитектуру: геном → хранилища → общий
+    HeuristicTransition → gains/modes/trust/coreg/valence → интероцепция →
+    щит → контроллер → эндогенная активность → слои → координатор → демон.
+    """
+
+    def __init__(
+        self,
+        config_dir: str | None = None,
+        db_config: str | None = None,
+        prod_mode: bool = True,
+    ) -> None:
+        # --- Ленивые импорты: `import homeostatic_core` остаётся лёгким. ---
+        from .controller import RuleController
+        from .coregulation import CoregulationManager
+        from .coregulation import DEFAULT_CONFIG_PATH as _COREG_DEFAULT
+        from .daemon import Daemon
+        from .endogenous import EndogenousActivity
+        from .gains import GainSystem
+        from .genome_registry import DEFAULT_GENOME_PATH, GenomeRegistry
+        from .interoception.manager import InteroceptionManager
+        from .interoception.manager import DEFAULT_CONFIG_PATH as _INTERO_DEFAULT
+        from .layers import FastLayer, LayerCoordinator, MediumLayer, SlowLayer
+        from .modes import ModeSystem
+        from .predictor import HeuristicTransition
+        from .trust_scorer import TrustScorer
+        from .valence import ValenceComputer
+        from .viability_shield import ViabilityShield
+
+        # --- 1. Геном (YAML — источник истины на 0.10c). ---
+        genome_path = _resolve_config_path(config_dir, "genome.yaml", DEFAULT_GENOME_PATH)
+        genome = GenomeRegistry()
+        genome.load_yaml(genome_path)
+        errors = genome.validate()
+        if errors:
+            raise ConfigError("genome validation failed: " + "; ".join(errors))
+
+        # --- 2. Хранилища (БД опциональна). ---
+        if db_config:
+            from db_manager.db_manager import CoreDBManager
+            from .artifact_store import ArtifactStore
+            from .state_store import StateStore
+
+            db = CoreDBManager(db_config)
+            state_store: Any = StateStore(db, prod_mode=prod_mode)
+            artifact_store: Any = ArtifactStore(db)
+        else:
+            db = None
+            state_store = _InMemoryStateStore(prod_mode=prod_mode)
+            artifact_store = None
+
+        # --- 3. Общий HeuristicTransition (принцип #29: один на щит+контроллер). ---
+        heuristic = HeuristicTransition()
+
+        # --- 4. Модуляция и политика. ---
+        gains = GainSystem(genome)
+        modes = ModeSystem(genome)
+        trust = TrustScorer(genome)
+        coreg = CoregulationManager(
+            _resolve_config_path(config_dir, "coregulation_config.yaml", _COREG_DEFAULT),
+            genome=genome,
+        )
+        valence = ValenceComputer(genome)
+
+        # --- 5. Интероцепция, щит, контроллер, эндогенная активность. ---
+        interoception = InteroceptionManager(
+            _resolve_config_path(config_dir, "interoception_config.yaml", _INTERO_DEFAULT)
+        )
+        shield = ViabilityShield(
+            genome, interoception=interoception, heuristic=heuristic
+        )
+        controller = RuleController(genome, gains, modes, coreg, trust, heuristic)
+        endogenous = EndogenousActivity(genome, state_store)
+
+        # --- 6. Слои §0.6. ---
+        fast = FastLayer(interoception, shield, genome, gains)
+        medium = MediumLayer(controller, valence, shield, endogenous, state_store, genome)
+        slow = SlowLayer(endogenous, genome, state_store)
+
+        # --- 7. Координатор потоков и демон-обёртка. ---
+        coordinator = LayerCoordinator(
+            fast, medium, slow, state_store, genome, gains, modes
+        )
+        daemon = Daemon(self, coordinator)
+
+        # --- Ссылки для API, тестов (monkeypatch) и 0.10d (_state_store). ---
+        self._config_dir = config_dir
+        self._db_config = db_config
+        self._prod_mode = prod_mode
+        self._genome = genome
+        self._db = db
+        self._state_store = state_store
+        self._artifact_store = artifact_store
+        self._heuristic = heuristic
+        self._gains = gains
+        self._modes = modes
+        self._trust = trust
+        self._coreg = coreg
+        self._valence = valence
+        self._interoception = interoception
+        self._shield = shield
+        self._controller = controller
+        self._endogenous = endogenous
+        self._fast = fast
+        self._medium = medium
+        self._slow = slow
+        self._coordinator = coordinator
+        self._daemon = daemon
+
+        self._tick_counter = 0
+        self._pe = PredictionError(0.0, 0.0)
+        self._last_observation: Optional[dict[str, Any]] = None
+        # Последнее числовое наблюдение по каналам (persistence-предиктор).
+        self._last_prediction: dict[str, Optional[float]] = {
+            "user": None,
+            "internet": None,
+            "model": None,
+        }
+
+        logger.info(
+            "HomeostaticCore ready (prod_mode=%s, db=%s)",
+            prod_mode,
+            "postgres" if db is not None else "in-memory",
+        )
+
+    # ------------------------------------------------------------------
+    # Счётчик тиков (для слоёв)
+    # ------------------------------------------------------------------
+    def _next_tick(self) -> int:
+        """Монотонно увеличивает и возвращает номер тика."""
+        self._tick_counter += 1
+        return self._tick_counter
+
+    # ------------------------------------------------------------------
+    # Основной цикл
+    # ------------------------------------------------------------------
+    def tick(self, now_ts: float | None = None) -> CoreAction:
+        """Один medium-тик: ко-регуляция → fast → medium (§0.6, §10.10c).
+
+        Важно: контроллер НЕ вызывается отдельно — ``medium.tick`` сам делает
+        ``controller.tick`` (иначе gains шагнули бы дважды). ``medium.tick``
+        получает свежий h ПОСЛЕ fast (а не старое h из store), чтобы валентность
+        (§5) считала ΔF между medium-тиками.
+
+        ``now_ts`` — физическое время для ко-регуляции (UNIX-секунды); None —
+        берём ``time.time()``. Тесты передают детерминированное значение.
+        """
+        record = self._state_store.read_full_latest()
+        h = record.h if record is not None else StateVector()
+        now = time.time() if now_ts is None else float(now_ts)
+        h = self._coreg.update(h, now)  # возвращает replace(h, ...), не мутирует
+        h2, _ = self._fast.tick(h, self._next_tick())
+        return self._medium.tick(h2, self._next_tick())
+
+    def fast_tick(self) -> ShieldResult:
+        """Один fast-тик: свежая интероцепция + проверка щитом (§0.6)."""
+        record = self._state_store.read_full_latest()
+        h = record.h if record is not None else StateVector()
+        _h2, result = self._fast.tick(h, self._next_tick())
+        return result
+
+    def sleep_cycle(self) -> SleepReport:
+        """Один цикл сна (§8.8): slow-слой в текущем режиме."""
+        return self._slow.tick(self.get_mode(), self._next_tick())
+
+    # ------------------------------------------------------------------
+    # Чтение состояния (последняя консолидированная medium/slow-версия)
+    # ------------------------------------------------------------------
+    def get_state(self) -> StateVector:
+        """Текущий вектор состояния (последняя записанная версия)."""
+        record = self._state_store.read_full_latest()
+        return record.h if record is not None else StateVector()
+
+    def get_gains(self) -> GainVector:
+        """Текущие усиления g_t (из последней записи, иначе из GainSystem)."""
+        record = self._state_store.read_full_latest()
+        return record.g if record is not None else self._gains.get_all()
+
+    def get_valence(self) -> Valence:
+        """Валентность последнего medium-тика (иначе нейтральная)."""
+        record = self._state_store.read_full_latest()
+        return (
+            record.valence
+            if record is not None
+            else Valence(0.0, ValenceLabel.NEUTRAL)
+        )
+
+    def get_mode(self) -> Mode:
+        """Текущий режим (из последней записи, иначе из ModeSystem)."""
+        record = self._state_store.read_full_latest()
+        return record.mode if record is not None else self._modes.current()
+
+    def get_prediction_errors(self) -> PredictionError:
+        """Последние раздельные PE_user / PE_world (обновляются observe())."""
+        return self._pe
+
+    # ------------------------------------------------------------------
+    # Ко-регуляция: события каналов
+    # ------------------------------------------------------------------
+    def register_caregiver(
+        self, channel_id: str, reliability: float | None = None
+    ) -> None:
+        """Регистрирует caregiver (trust=reliability, proximity=1)."""
+        self._coreg.register_caregiver(channel_id, reliability)
+
+    def notify_contact(self, channel_id: str) -> None:
+        """Контакт с caregiver: сброс сепарации, proximity=1, trust→reliability."""
+        self._coreg.on_contact(channel_id)
+
+    def notify_separation(self, channel_id: str) -> None:
+        """Разрыв контакта: канал становится неактивным."""
+        self._coreg.on_separation(channel_id)
+
+    # ------------------------------------------------------------------
+    # Жизненный цикл демона
+    # ------------------------------------------------------------------
+    def start(self) -> None:
+        """Запускает фоновые слои (делегирует в Daemon→LayerCoordinator)."""
+        self._daemon.start()
+
+    def stop(self) -> None:
+        """Останавливает фоновые слои (делегирует в Daemon→LayerCoordinator)."""
+        self._daemon.stop()
+
+    # ------------------------------------------------------------------
+    # Наблюдения (внешний референт для trust и PE, §0.8)
+    # ------------------------------------------------------------------
+    def observe(self, observation: Any, source: str, query_type: str) -> None:
+        """Фиксирует внешнее наблюдение: обновляет trust и PE (§0.8, §8.9).
+
+        - ``observation``: число — реальный исход (обновляет trust и PE);
+          строка — текст (только сохраняется, без trust/PE: на 0.10c нет
+          предиктора текста); иное — ``ValueError``.
+        - ``source`` ∈ {"user", "internet", "model"} — КАНАЛ доверия
+          (ключ TrustScorer). Ошибка иначе.
+        - ``query_type`` ∈ {"factual", "emotional"} — reserved под
+          per-query-type trust (0.10d+/Фаза 2); на 0.10c только валидируется
+          и сохраняется в ``self._last_observation``, на trust.update НЕ влияет.
+
+        Метод НЕ трогает ``h.intero_*`` (это fast-слой). PE считается только
+        из внешних исходов (принцип #22). Возвращает None.
+        """
+        if source not in ("user", "internet", "model"):
+            raise ValueError(f"unknown observation source: {source!r}")
+        if query_type not in ("factual", "emotional"):
+            raise ValueError(f"unknown query_type: {query_type!r}")
+
+        if isinstance(observation, (int, float)) and not isinstance(observation, bool):
+            observed = float(observation)
+            predicted = self._last_prediction.get(source)
+            if predicted is not None:
+                # Доверие канала: continuous-согласие (PE-подобная шкала).
+                self._trust.update(source, predicted, observed, continuous=True)
+            if source == "user":
+                actual_user, actual_world = observed, 0.0
+            else:  # internet / model описывают мир
+                actual_user, actual_world = 0.0, observed
+            predicted_user = self._last_prediction.get("user") or 0.0
+            predicted_world = self._last_prediction.get("model")
+            if predicted_world is None:
+                predicted_world = self._last_prediction.get("internet") or 0.0
+            self._pe = self._medium.record_prediction_errors(
+                {"user": predicted_user, "world": predicted_world},
+                actual_user,
+                actual_world,
+            )
+            self._last_prediction[source] = observed
+        elif isinstance(observation, str):
+            # Текст: trust/PE не обновляем — только сохраняем наблюдение.
+            pass
+        else:
+            raise ValueError(
+                f"unsupported observation type: {type(observation).__name__}"
+            )
+
+        self._last_observation = {
+            "observation": observation,
+            "source": source,
+            "query_type": query_type,
+        }
+        return None
+
+    # ------------------------------------------------------------------
+    # Экспорт генома (Фаза 0.10c; протокол репродукции — Фаза 3)
+    # ------------------------------------------------------------------
+    def export_genome(self) -> dict[str, Any]:
+        """Возвращает полную копию генома как обычный словарь."""
+        return self._genome.export()
+
+
 __all__ = [
+    "HomeostaticCore",
     "__version__",
     "ACTIVE_ACTIONS",
     "RESERVED_ACTIONS",

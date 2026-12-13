@@ -1,5 +1,15 @@
 # Development Log (Summary)
 
+## 2026-12-13 — Phase 0, Stage 0.10c "Facade, Daemon, Demo, ArtifactStore"
+
+- `__init__.py`: `HomeostaticCore(config_dir=None, db_config=None, prod_mode=True)` facade — wires every component; public API observe/tick/fast_tick/sleep_cycle, get_state/gains/valence/mode/prediction_errors, register_caregiver/notify_contact/notify_separation, start/stop, export_genome. tick(now_ts=None) = coreg.update→fast.tick→medium.tick (medium calls controller.tick itself; medium receives the fresh h2, not the stale store h). Lazy imports; db_config=None → _InMemoryStateStore. observe(): number → trust+PE, string → store only.
+- `artifact_store.py`: `ArtifactStore(db)` — versions of derived artifacts (V011); rollback = a NEW version (max+1) carrying the target data, older rows are never deleted (is_active=FALSE).
+- `daemon.py`: `Daemon(core, coordinator)` — wrapper; start()/stop() delegate to LayerCoordinator, owns no threads.
+- `genome_registry.py` → 1.4.0: `export() -> dict`.
+- `scripts/run_phase0_demo.py` — demo through the facade only (in-memory).
+- Tests: `tests/integration/test_facade.py` (5, mocks) + `tests/unit/test_artifact_store.py` (7, live PG).
+- Checks: `pytest tests/unit/test_artifact_store.py tests/integration/test_facade.py -q` → 12 passed; `pytest tests/ -q` → 239 passed; `run_phase0_demo.py` → demo complete.
+
 ## 2026-12-13 — Phase 0, Stage 0.10b "Layers + Coordinator"
 
 - `layers/` (new package; store types imported only under TYPE_CHECKING, so no psycopg at import):

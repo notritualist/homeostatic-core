@@ -1,5 +1,15 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — Фаза 0, этап 0.10c «Фасад, демон, демо, ArtifactStore»
+
+- `__init__.py`: фасад `HomeostaticCore(config_dir=None, db_config=None, prod_mode=True)` — собирает все компоненты; публичный API `observe/tick/fast_tick/sleep_cycle`, `get_state/gains/valence/mode/prediction_errors`, `register_caregiver/notify_contact/notify_separation`, `start/stop`, `export_genome`. `tick(now_ts=None)` = coreg.update→fast.tick→medium.tick (medium сам зовёт controller.tick; medium получает свежий h2, не старый h из store). Ленивые импорты; `db_config=None` → `_InMemoryStateStore`. `observe()`: число → trust+PE, строка → только сохранение.
+- `artifact_store.py`: `ArtifactStore(db)` — версии производных артефактов (V011); `rollback` = НОВАЯ версия (max+1) с данными цели, старые строки не удаляются (`is_active=FALSE`).
+- `daemon.py`: `Daemon(core, coordinator)` — обёртка, `start()/stop()` делегируют в LayerCoordinator, своих потоков нет.
+- `genome_registry.py` → 1.4.0: `export() -> dict`.
+- `scripts/run_phase0_demo.py` — демо только через фасад (in-memory).
+- Тесты: `tests/integration/test_facade.py` (5, моки) + `tests/unit/test_artifact_store.py` (7, live PG).
+- Проверки: `pytest tests/unit/test_artifact_store.py tests/integration/test_facade.py -q` → 12 passed; `pytest tests/ -q` → 239 passed; `run_phase0_demo.py` → demo complete.
+
 ## 2026-12-13 — Фаза 0, этап 0.10b «Слои и координатор»
 
 - `layers/` (новый пакет; импорт store только под TYPE_CHECKING, без psycopg на импорте):
