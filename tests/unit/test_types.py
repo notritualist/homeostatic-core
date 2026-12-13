@@ -235,6 +235,31 @@ def test_core_action_roundtrip() -> None:
     assert restored.source == "controller"
 
 
+def test_core_action_was_explore_roundtrip() -> None:
+    """Флаг was_explore сохраняется при сериализации; по умолчанию False."""
+    explored = CoreAction(
+        action_type=Action.CALL_MODEL,
+        parameters={},
+        confidence=0.3,
+        reasoning="epsilon-greedy exploration",
+        was_explore=True,
+    )
+    restored = CoreAction.from_dict(explored.to_dict())
+
+    assert restored == explored
+    assert restored.was_explore is True
+
+    # Жадный выбор по умолчанию не помечается как исследование.
+    greedy = CoreAction(
+        action_type=Action.WAIT,
+        parameters={},
+        confidence=0.5,
+        reasoning="greedy",
+    )
+    assert greedy.was_explore is False
+    assert CoreAction.from_dict(greedy.to_dict()).was_explore is False
+
+
 def test_triplet_creation() -> None:
     """Triplet собирается из полей §10.3 без потерь."""
     triplet = Triplet(

@@ -1,5 +1,13 @@
 # Development Log (Summary)
 
+## 2026-12-13 — Fix: medium-tick action persisted in state history (V001 metadata)
+
+- `CoreAction` gains `was_explore: bool = False` (`to_dict`/`from_dict`); `RuleController.choose` sets `was_explore=True` in the epsilon-greedy branch.
+- `MediumLayer.tick` now writes `action`, `source`, `shield_blocked`, `was_explore`, `predicted_next` into `hc_state_versions.metadata` (V001). `predicted_next = controller.heuristic.predict(h, final_action, genome, F=f_t)` — the same `h_next` used in `G(a)`, but for the post-shield action (principle #29).
+- The triplet (h_t, action, predicted_next, was_explore) is reconstructable from one history chain; `h_next` comes from the next version. `hc_training_log` (V004) stays empty until Phase 1 — data is no longer single-use.
+- No schema/migration change (reused the existing `metadata JSONB`). Updated `speka.md` (§0.6 note, §10.3 `CoreAction`) and `project.md`.
+- Tests: `test_types` (+1), `test_controller` (+`was_explore` asserts), `test_layers` (+2, mocks). Checks: `pytest tests/unit … → 222 passed`, `test_facade → 6 passed`, DB `test_pe_user_pe_world_recorded → 1 passed`.
+
 ## 2026-12-13 — Phase 0, Stage 0.10d "Phase 0 integration tests + 0.10c fixes"
 
 - **0.10c fixes:** (1) `LayerCoordinator._medium_loop` now calls `coreg.update(h, time.time())` before `medium.tick` (the dyad is no longer frozen in daemon mode, #17); extracted into `_medium_tick_once()` for a deterministic test; the coordinator takes `coreg`. (2) `observe()` passes `None` for the unobserved PE channel and `RuleController.compute_prediction_errors` keeps the previous `self._pe_user`/`self._pe_world` (not 0) — PE_user/PE_world no longer leak (§0.8/§8.9).

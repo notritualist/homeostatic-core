@@ -1,5 +1,13 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — Фикс: действие medium-тика в журнале версий (metadata V001)
+
+- `CoreAction` получает `was_explore: bool = False` (`to_dict`/`from_dict`); `RuleController.choose` ставит `was_explore=True` в ε-greedy ветке.
+- `MediumLayer.tick` пишет в `hc_state_versions.metadata` (V001): `action`, `source`, `shield_blocked`, `was_explore`, `predicted_next`. `predicted_next = controller.heuristic.predict(h, final_action, genome, F=f_t)` — то же значение, что `h_next` в `G(a)`, но для действия ПОСЛЕ щита (принцип #29).
+- Триплет (h_t, action, predicted_next, was_explore) восстановим из одной истории версий; `h_next` — из следующей версии. `hc_training_log` (V004) остаётся пустой до Фазы 1 — данные больше не одноразовые.
+- Схема/миграции не менялись (использован существующий `metadata JSONB`). Обновлены `speka.md` (§0.6 заметка, §10.3 `CoreAction`), `project.md`.
+- Тесты: `test_types` (+1), `test_controller` (+assert `was_explore`), `test_layers` (+2, моки). Проверки: `pytest tests/unit … → 222 passed`, `test_facade → 6 passed`, DB `test_pe_user_pe_world_recorded → 1 passed`.
+
 ## 2026-12-13 — Фаза 0, этап 0.10d «Интеграционные тесты Фазы 0 + фиксы 0.10c»
 
 - **Фиксы 0.10c:** (1) `LayerCoordinator._medium_loop` теперь зовёт `coreg.update(h, time.time())` перед `medium.tick` (диада не «заморожена» в daemon-режиме, #17); вынесено в `_medium_tick_once()` для детерминированного теста; координатор принимает `coreg`. (2) `observe()` передаёт `None` для ненаблюдаемого PE-канала, `RuleController.compute_prediction_errors` сохраняет предыдущее `self._pe_user`/`self._pe_world` (не 0) — PE_user/PE_world не протекают (§0.8/§8.9).

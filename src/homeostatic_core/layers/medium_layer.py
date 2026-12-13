@@ -13,8 +13,12 @@ valence history (F_prev, margin_prev), and runs the full cycle:
     -> append a new state version.
 
 It writes F_t, valence, gains, mode and sleep_pressure to the state store exactly
-per §0.6, and returns the chosen action. The training triplet is NOT written yet:
-the training log arrives in phase 0.10c. The separate prediction-error channels
+per §0.6, and returns the chosen action. The chosen action and its provenance —
+action name, source, the shield block flag, was_explore and the heuristic
+predicted_next — are recorded in the state version metadata (V001), so the
+training triplet (h_t, action, predicted_next; h_next comes from the next state
+version) stays reconstructable from the history alone. The full training_log row
+(V004) still waits for phase 1. The separate prediction-error channels
 PE_user / PE_world are computed only from external outcomes (principle #22) via a
 dedicated record_prediction_errors entry point; on phase 0.10b they default to
 (0.0, 0.0), never None.
@@ -140,7 +144,10 @@ class MediumLayer:
         3. валентность §5 (override −1 при нарушении Tier 0);
         4. щит: при блокировке подставляем безопасное действие;
         5. накопление sleep_pressure §8.8 с n_replayed=0;
-        6. записать новую версию состояния (F_t/valence/gains/sp/mode/PE).
+        6. предсказать h_next общего перехода контроллера для исполняемого
+           действия (после щита) — то же значение, что участвовало в G(a);
+        7. записать новую версию состояния (F_t/valence/gains/sp/mode/PE) с
+           metadata (action/source/shield_blocked/was_explore/predicted_next).
         """
         # 1) Предыдущая запись — для истории валентности (F_prev, margin_prev).
         record = self._state_store.read_full_latest()
@@ -198,9 +205,38 @@ class MediumLayer:
         # 6) Обновляем sleep_pressure В h ДО записи (иначе в журнал уйдёт старое).
         h2 = replace(h, sleep_pressure=sp)
 
+        # 7) Предсказание следующего состояния для ИСПОЛНЯЕМОГО действия (после
+        #    щита). Используем общий эвристический переход контроллера (принцип
+        #    #29) и тот же вход h и F_t, что были при выборе действия. Так
+        #    predicted_next относится именно к исполняемому действию, а не к
+        #    заблокированному щитом, и совпадает с h_next из расчёта G(a).
+        h_pred = self._controller.heuristic.predict(
+            h, action.action_type, self._genome, F=f_t
+        )
+
+        # 8) Метаданные записи: действие и его провенанс плюс предсказание.
+        #    Благодаря им триплет (h_t, action, predicted_next, was_explore)
+        #    восстанавливается из журнала версий V001 без training_log (V004):
+        #    h_t — это h_vector записи, h_next — h_vector следующей версии.
+        metadata = {
+            "action": action.action_type.value,
+            "source": action.source,
+            "shield_blocked": shield_result.blocked,
+            "was_explore": action.was_explore,
+            "predicted_next": h_pred.to_dict(),
+        }
+
         # Записываем версию состояния. pe всегда объект (не None).
         self._state_store.write(
-            tick, h2, gains_next, f_t, valence, mode, self._pe, "medium"
+            tick,
+            h2,
+            gains_next,
+            f_t,
+            valence,
+            mode,
+            self._pe,
+            "medium",
+            metadata=metadata,
         )
 
         self._last_h = h2

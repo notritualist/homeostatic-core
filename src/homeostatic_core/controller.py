@@ -381,6 +381,9 @@ class RuleController:
                 confidence=0.3,
                 reasoning="epsilon-greedy exploration",
                 source="controller",
+                # Помечаем чистое ε-исследование: флаг уйдёт в метаданные
+                # журнала версий (was_explore) и в будущий training_log.
+                was_explore=True,
             )
 
         # Жадный выбор: минимальная ожидаемая свободная энергия.

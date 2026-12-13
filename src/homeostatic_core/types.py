@@ -379,7 +379,9 @@ class CoreAction:
     action_type — одно из действий Action; parameters — аргументы
     для исполнителя; confidence — уверенность выбора; reasoning —
     короткое обоснование; source — кто предложил действие
-    (по умолчанию сам контроллер).
+    (по умолчанию сам контроллер); was_explore — было ли действие
+    выбрано веткой ε-исследования (нужно, чтобы флаг исследования
+    не терялся внутри контроллера и попадал в журнал версий).
     """
 
     action_type: Action
@@ -387,6 +389,8 @@ class CoreAction:
     confidence: float
     reasoning: str
     source: str = "controller"
+    # True для случайного ε-greedy выбора (чистое исследование, §4.3).
+    was_explore: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """Преобразует действие в словарь, пригодный для лога."""
@@ -396,6 +400,7 @@ class CoreAction:
             "confidence": self.confidence,
             "reasoning": self.reasoning,
             "source": self.source,
+            "was_explore": self.was_explore,
         }
 
     @classmethod
@@ -407,6 +412,7 @@ class CoreAction:
             confidence=float(data.get("confidence", 0.0)),
             reasoning=str(data.get("reasoning", "")),
             source=str(data.get("source", "controller")),
+            was_explore=bool(data.get("was_explore", False)),
         )
 
 

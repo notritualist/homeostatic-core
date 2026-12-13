@@ -188,6 +188,7 @@ def test_epsilon_exploration_applied(genome, monkeypatch):
     )
     explored = controller.choose(h, g, Mode.EXPLORATION)
     assert explored.action_type == Action.CALL_MODEL
+    assert explored.was_explore is True  # ветка ε-greedy помечает исследование
 
     # random() >= ε → жадный argmin G(a) по тем же кандидатам.
     monkeypatch.setattr("homeostatic_core.controller.random.random", lambda: 0.90)
@@ -200,6 +201,7 @@ def test_epsilon_exploration_applied(genome, monkeypatch):
     )
     greedy = controller.choose(h, g, Mode.EXPLORATION)
     assert greedy.action_type == expected
+    assert greedy.was_explore is False  # жадный выбор — не исследование
 
 
 # ----------------------------------------------------------------------

@@ -74,7 +74,7 @@ def genome():
 class _Rec:
     """Минимальная запись истории: только поля, которые читают слои."""
 
-    def __init__(self, tick, h, g, f_t, valence, mode, pe, event_type):
+    def __init__(self, tick, h, g, f_t, valence, mode, pe, event_type, metadata=None):
         self.id = tick
         self.tick = tick
         self.h = h
@@ -84,6 +84,7 @@ class _Rec:
         self.mode = mode
         self.pe = pe
         self.event_type = event_type
+        self.metadata = metadata
 
 
 class _MockStore:
@@ -106,10 +107,10 @@ class _MockStore:
         return list(reversed(self._records))[:limit]
 
     def write(self, tick, h, g, F_t, valence, mode, pe, event_type, metadata=None, parent_id=None):
-        self._records.append(_Rec(tick, h, g, F_t, valence, mode, pe, event_type))
+        self._records.append(_Rec(tick, h, g, F_t, valence, mode, pe, event_type, metadata))
         self.writes.append({
             "tick": tick, "h": h, "g": g, "F_t": F_t, "valence": valence,
-            "mode": mode, "pe": pe, "event_type": event_type,
+            "mode": mode, "pe": pe, "event_type": event_type, "metadata": metadata,
         })
         return len(self._records)
 
@@ -151,6 +152,8 @@ class _MockController:
         self._f_t = f_t
         self.tick_calls = []
         self.last_pe = PredictionError()
+        # MediumLayer теперь берёт общий переход контроллера для predicted_next.
+        self.heuristic = HeuristicTransition()
 
     def tick(self, h):
         self.tick_calls.append(h)
@@ -348,6 +351,48 @@ def test_medium_writes_F_valence_gains_sleep_pressure_pe(genome):
     # sleep_pressure накоплен (§8.8, n_replayed=0) и попал в запись.
     assert written["h"].sleep_pressure > 0.0
     assert action.action_type == Action.WAIT
+
+
+def test_medium_writes_action_metadata(genome):
+    """medium.tick пишет в metadata действие, провенанс и predicted_next.
+
+    Это ключ к восстановлению триплета из журнала версий V001: h_t — это
+    h_vector записи, h_next — h_vector следующей версии, а action /
+    predicted_next / was_explore теперь лежат в metadata.
+    """
+    store = _MockStore()
+    controller = _MockController(action=Action.WAIT, f_t=0.7)
+    medium = _make_medium(genome, controller, store)
+
+    medium.tick(StateVector(sigma_world=0.5), tick=3)
+
+    meta = store.writes[-1]["metadata"]
+    assert meta is not None
+    assert meta["action"] == "wait"
+    assert meta["source"] == "controller"
+    assert meta["shield_blocked"] is False
+    assert meta["was_explore"] is False
+    # predicted_next — полный вектор h (все поля StateVector).
+    assert set(meta["predicted_next"]) == set(StateVector.field_names())
+    # WAIT в эвристике повышает sleep_pressure — предсказание это отражает.
+    assert meta["predicted_next"]["sleep_pressure"] > StateVector(
+        sigma_world=0.5
+    ).sleep_pressure
+
+
+def test_medium_metadata_marks_shield_block(genome):
+    """При блокировке щита metadata.shield_blocked=True, source="shield", action=fallback."""
+    store = _MockStore()
+    controller = _MockController(action=Action.CALL_MODEL, f_t=0.7)
+    shield = _MockShield(blocked=True, violations=["budget"])
+    medium = _make_medium(genome, controller, store, shield=shield)
+
+    medium.tick(StateVector(), tick=0)
+
+    meta = store.writes[-1]["metadata"]
+    assert meta["shield_blocked"] is True
+    assert meta["source"] == "shield"
+    assert meta["action"] == "wait"  # fallback действия CALL_MODEL → WAIT
 
 
 def test_layers_communicate_via_store(genome):
