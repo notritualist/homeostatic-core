@@ -1,5 +1,15 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — Фикс: наблюдательная дуга (kappa/chi), интернализация в цикле, phase_gate + два теста покрытия
+
+- **наблюдательная дуга kappa/chi (§8.3):** фасад `__init__.py` выводит `kappa_calibration` (ошибка калибровки мира из `CalibrationTracker`) и `chi_contradictions` (рассинхрон PE user/world) из внешних наблюдений `observe()` (EMA `α = min(1, alpha_observation·g1)`) и применяет их к `h` на ближайшем medium-тике. Оба поля больше не мёртвые; `alpha_observation` теперь потребляется.
+- **интернализация в цикле (§8.6):** `tick()` зовёт `coreg.advance_internalization` при снижении средней сигмы (δΣ>0) — `coreg_internalization` реально растёт (раньше застревал в 0: метод не вызывался из цикла).
+- **viability потребляется:** `knee`/`danger_norm` из `get_viability_params()` идут в `InteroceptionManager` (§8.7); секция читается runtime, а не только тестами.
+- **`tau_confidence`:** controller 1.3.0 масштабирует уверенность `1/(1+τ·G)` (было присвоено в неиспользуемое поле).
+- **phase_gate (гибрид):** genome_registry 1.6.0 валидирует и отдаёт `tier_1.phase_gate`; будущие параметры (`yoked.*`, `llm_gate.*`, `lambda_blend_*`/`llm_*`, `twitch_magnitude`, `prune_threshold`, `viability.budget_floor`/`budget_band_min`) остаются в полном геноме (единица наследования), но помечены фазой; параметры Фазы 0 обязаны потребляться.
+- **тесты:** `tests/unit/test_genome_params_consumed.py` (AST: каждый лист генома Фазы 0 читается в `src/` вне `genome_registry.py`; ловятся «пути-призраки» в phase_gate) + `tests/integration/test_state_coverage.py` (500 тиков, время-зависимый субстрат + наблюдения; все 25 не-gated полей `h` меняются; поля Фаз 1/2 исключены).
+- Проверки: `pytest tests/ -q` → **286 passed**.
+
 ## 2026-12-13 — Фикс: закрыты 4 дыры (band_entry, storage_risk, w_source/калибровка, g7 twitches)
 
 - **band_entry:** `medium_layer.py` (1.3.0) считает валентность ПОСЛЕ эфферентного замыкания; `_band_entry_occurred(prev_h, h_next)` → вход переменной в полосу даёт +0.2 (`band_entry_bonus` больше не мёртвый).

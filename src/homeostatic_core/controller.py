@@ -27,8 +27,8 @@ supplied outcomes (principle #22): compute_prediction_errors never derives them
 from h_t.
 """
 
-__version__ = "1.2.0"
-__description__ = "Precision-weighted argmin over expected free energy with PE-aware action preference and trust-scaled w_source"
+__version__ = "1.3.0"
+__description__ = "Precision-weighted argmin over expected free energy with PE-aware action preference, trust-scaled w_source and tau_confidence"
 
 from collections import deque
 import logging
@@ -507,11 +507,15 @@ class RuleController:
     ) -> CoreAction:
         """Собирает ``CoreAction`` с уверенностью из значения G.
 
-        Уверенность = 1/(1+G) клипнутая в [0.05, 0.95]: меньше G значит
-        действие заметно выгоднее → выше уверенность. Параметры пустые —
-        контроллер только выбирает тип действия, детали исполняет слой.
+        Уверенность = 1/(1 + τ_confidence·G) клипнутая в [0.05, 0.95]: меньше G
+        значит действие заметно выгоднее → выше уверенность. τ_confidence живёт
+        в ``tier_1.controller.tau_confidence`` (§10.2) и задаёт, насколько быстро
+        уверенность падает с ростом ожидаемой свободной энергии (было мёртвое
+        поле — теперь потребляется). Параметры пустые — контроллер только
+        выбирает тип действия, детали исполняет слой.
         """
-        confidence = 1.0 / (1.0 + max(0.0, float(g_value)))
+        g = max(0.0, float(g_value))
+        confidence = 1.0 / (1.0 + self._tau_confidence * g)
         confidence = min(0.95, max(0.05, confidence))
         return CoreAction(
             action_type=action,

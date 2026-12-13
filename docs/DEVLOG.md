@@ -1,5 +1,15 @@
 # Development Log (Summary)
 
+## 2026-12-13 — Fix: observational arc (kappa/chi), internalization in-loop, phase_gate + two coverage tests
+
+- **kappa/chi observational arc (§8.3):** the `__init__.py` facade derives `kappa_calibration` (world calibration error from `CalibrationTracker`) and `chi_contradictions` (PE user/world mismatch) from `observe()` external referents (EMA `α = min(1, alpha_observation·g1)`) and applies them to `h` on the next medium tick. Both fields are no longer dead; `alpha_observation` is now consumed.
+- **internalization in-loop (§8.6):** `tick()` calls `coreg.advance_internalization` on mean-sigma reduction (δΣ>0), so `coreg_internalization` actually grows (it was stuck at 0 — the method was never called from the loop).
+- **viability consumed:** `knee`/`danger_norm` from `get_viability_params()` now feed `InteroceptionManager` (§8.7); the section is read by runtime, not only tests.
+- **`tau_confidence`:** controller 1.3.0 scales action confidence as `1/(1+τ·G)` (was assigned to an unused field).
+- **phase_gate (hybrid):** genome_registry 1.6.0 validates + exposes `tier_1.phase_gate`; future params (`yoked.*`, `llm_gate.*`, `lambda_blend_*`/`llm_*`, `twitch_magnitude`, `prune_threshold`, `viability.budget_floor`/`budget_band_min`) stay in the full genome (unit of inheritance) but are phase-marked; Phase-0 params must be consumed.
+- **tests:** `tests/unit/test_genome_params_consumed.py` (AST: every Phase-0 genome leaf is read in `src/` outside `genome_registry.py`; ghost phase_gate paths caught) + `tests/integration/test_state_coverage.py` (500 ticks, time-varying substrate + observations; all 25 non-gated `h` fields change; Phase 1/2 fields excluded).
+- Checks: `pytest tests/ -q` → 286 passed.
+
 ## 2026-12-13 — Fix: closed 4 gaps (band_entry, storage_risk, w_source/calibration, g7 in twitches)
 
 - **band_entry:** `medium_layer.py` (1.3.0) computes valence AFTER efferent closure; `_band_entry_occurred(prev_h, h_next)` adds +0.2 when a variable enters its band (`band_entry_bonus` is no longer dead).

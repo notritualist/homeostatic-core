@@ -179,6 +179,34 @@ tier_1:
     pe_world_smoothing: 0.3      # EMA-коэффициент для PE_world
     pe_calibration_window: 100   # окно для калибровки по PE
 
+  # Фазовая маркировка параметров, которые станут активны в БУДУЩИХ фазах.
+  # Принцип (гибрид): геном остаётся ПОЛНОЙ конституцией и единицей наследования
+  # (нужен для репродукции, Фаза 5), но тест «каждый параметр генома потребляется»
+  # проверяет только параметры, активные на текущей фазе (CURRENT_PHASE).
+  # Ключ — полный путь к листу; значение — фаза активации (целое >= 1).
+  # Параметр, которого здесь НЕТ, активен на Фазе 0 и ОБЯЗАН читаться runtime-кодом.
+  phase_gate:
+    # --- Фаза 1: тренировка моделей, yoked-контроль, дубликаты viability ---
+    tier_1.viability.budget_floor: 1
+    tier_1.viability.budget_band_min: 1
+    tier_1.endogenous.twitch_magnitude: 1
+    tier_1.endogenous.prune_threshold: 1
+    tier_1.yoked.seeds: 1
+    tier_1.yoked.bootstrap_resamples: 1
+    tier_1.yoked.alpha: 1
+    tier_1.yoked.ratio_target: 1
+    # --- Фаза 2: LLM-пропозер, бленд политик, нарратив ---
+    tier_1.controller.lambda_blend_init: 2
+    tier_1.controller.lambda_blend_step_up: 2
+    tier_1.controller.lambda_blend_step_down: 2
+    tier_1.controller.llm_enabled: 2
+    tier_1.controller.llm_cooldown_sec: 2
+    tier_1.controller.llm_cache_max_size: 2
+    tier_1.controller.llm_action_threshold: 2
+    ontogeny.llm_gate.narrative_allowed_from_tick: 2
+    ontogeny.llm_gate.forbid_first_person_before: 2
+    ontogeny.llm_gate.self_report_source: 2
+
 tier_2:
   items:
     - {path: "tier_2.autonomy.refuse_enabled",    value: false, available_from_phase: 3}

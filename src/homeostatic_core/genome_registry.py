@@ -16,8 +16,8 @@ homeostatic_core.hc_genome_registry (V002). The column tier is a technical
 NOT NULL filler for version/generation, not a semantic Tier 0.
 """
 
-__version__ = "1.5.0"
-__description__ = "Read-only three-tier genome registry with explicit validation"
+__version__ = "1.6.0"
+__description__ = "Read-only three-tier genome registry with explicit validation and phase_gate markers"
 
 import copy
 import logging
@@ -475,6 +475,7 @@ class GenomeRegistry:
         self._validate_yoked(errors, tier_1)
         self._validate_predictive_goals(errors, tier_1)
         self._validate_prediction_error(errors, tier_1)
+        self._validate_phase_gate(errors, tier_1)
         self._validate_tier_2(errors)
         self._validate_ontogeny(errors)
 
@@ -857,6 +858,33 @@ class GenomeRegistry:
                 "tier_1.prediction_error.pe_calibration_window must be positive"
             )
 
+    def _validate_phase_gate(
+        self, errors: list[str], tier_1: dict[str, Any]
+    ) -> None:
+        """Проверяет необязательную карту фазовой маркировки ``tier_1.phase_gate``.
+
+        ``phase_gate`` — гибридный маркер: {полный_путь_к_листу: фаза}. Отсутствие
+        секции допустимо (все параметры активны на Фазе 0). Если секция есть:
+        ключи — непустые строки-пути, значения — целые >= 1 (фаза активации
+        будущего параметра). Так геном остаётся полной конституцией, но тест
+        «каждый параметр потребляется» проверяет только активные параметры.
+        """
+        gate = tier_1.get("phase_gate")
+        if gate is None:
+            return
+        if not isinstance(gate, dict):
+            errors.append("tier_1.phase_gate must be a mapping")
+            return
+        for path, phase in gate.items():
+            if not isinstance(path, str) or not path:
+                errors.append("tier_1.phase_gate keys must be non-empty strings")
+                continue
+            phase_num = _number_or_none(phase)
+            if phase_num is None or int(phase_num) != phase_num or phase_num < 1:
+                errors.append(
+                    f"tier_1.phase_gate[{path!r}] must be an integer >= 1"
+                )
+
     def _validate_tier_2(self, errors: list[str]) -> None:
         """Проверяет слоты Tier 2 и дефолты четырёх слотов репродукции."""
         tier_2 = self._data.get("tier_2")
@@ -1187,6 +1215,23 @@ class GenomeRegistry:
         """Возвращает три параметра раздельных каналов PE (§0.8)."""
         self.ensure_loaded()
         return self._tier_1_section("prediction_error")
+
+    def get_phase_gate(self) -> dict[str, int]:
+        """Возвращает карту фазовой маркировки {путь_к_листу: фаза}.
+
+        Пустая карта = все параметры активны на текущей фазе (Фаза 0).
+        Параметры, перечисленные здесь со значением > текущей фазы, активируются
+        позже и НЕ обязаны читаться runtime-кодом сейчас; тест
+        ``test_genome_params_consumed`` проверяет потребление только для путей,
+        отсутствующих в этой карте (или имеющих фазу <= CURRENT_PHASE).
+        """
+        self.ensure_loaded()
+        tier_1 = _as_mapping(self._data.get("tier_1"), "tier_1")
+        gate = tier_1.get("phase_gate")
+        if gate is None:
+            return {}
+        mapping = _as_mapping(gate, "tier_1.phase_gate")
+        return {str(path): int(phase) for path, phase in mapping.items()}
 
     # ------------------------------------------------------------------
     # Чтение: онтогенез и Tier 2

@@ -293,8 +293,13 @@ class HomeostaticCore:
         valence = ValenceComputer(genome)
 
         # --- 5. Интероцепция, щит, контроллер, эндогенная активность. ---
+        # knee/danger_norm берём из генома (§8.7): viability-секция перестаёт
+        # быть мёртвой — её значения реально формируют viability_margin.
+        viability = genome.get_viability_params()
         interoception = InteroceptionManager(
             _resolve_config_path(config_dir, "interoception_config.yaml", _INTERO_DEFAULT),
+            knee=float(viability["knee"]),
+            danger_norm=float(viability["danger_norm"]),
             drivers=_build_interoception_drivers(db),
         )
         shield = ViabilityShield(
@@ -342,6 +347,16 @@ class HomeostaticCore:
         self._tick_counter = 0
         self._pe = PredictionError(0.0, 0.0)
         self._last_observation: Optional[dict[str, Any]] = None
+        # Наблюдательная дуга §8.3 (Фаза 0): kappa_calibration и chi_contradictions
+        # выводятся из внешних наблюдений в observe() и применяются к h на
+        # ближайшем medium-тике. Шаг EMA — alpha_observation · g1 (§8.3, §4.3):
+        # alpha_observation перестаёт быть мёртвым параметром генома.
+        self._alpha_observation = float(genome.get_controller_params()["alpha_observation"])
+        self._pending_kappa = 0.0
+        self._pending_chi = 0.0
+        # Средняя сигма прошлого тика — сигнал успешной саморегуляции (§8.6):
+        # её снижение копит coreg_internalization через advance_internalization.
+        self._prev_sigma_mean: Optional[float] = None
         # Последнее числовое наблюдение по каналам (persistence-предиктор).
         self._last_prediction: dict[str, Optional[float]] = {
             "user": None,
@@ -380,7 +395,28 @@ class HomeostaticCore:
         record = self._state_store.read_full_latest()
         h = record.h if record is not None else StateVector()
         now = time.time() if now_ts is None else float(now_ts)
+
+        # Интернализация (§8.6): при успешном снижении средней сигмы с прошлого
+        # тика растём в автономии через advance_internalization. Сигнал успеха
+        # δΣ = max(0, σ̄_{t-1} − σ̄_t) > 0. Это оживляет coreg_internalization,
+        # который иначе застревал в 0 (advance_internalization нигде не звался).
+        sigma_mean = (h.sigma_self + h.sigma_user + h.sigma_world) / 3.0
+        if self._prev_sigma_mean is not None:
+            success = max(0.0, self._prev_sigma_mean - sigma_mean)
+            if success > 0.0:
+                next_tick = self._tick_counter + 1
+                for variable in ("sigma_user", "sigma_self", "sigma_world"):
+                    self._coreg.advance_internalization(variable, success, next_tick)
+        self._prev_sigma_mean = sigma_mean
+
         h = self._coreg.update(h, now)  # возвращает replace(h, ...), не мутирует
+        # Наблюдательная дуга §8.3: применяем накопленные kappa/chi к реальному h.
+        # medium-слой сохранит их (сам меняет только sigma_*/sleep_pressure).
+        h = replace(
+            h,
+            kappa_calibration=self._pending_kappa,
+            chi_contradictions=self._pending_chi,
+        )
         # Один номер тика на оба под-типа: fast и medium — части одного medium-тика
         # (иначе счётчик тиков шагал бы дважды и искажал окна пластичности/dwell).
         tick = self._next_tick()
@@ -581,6 +617,16 @@ class HomeostaticCore:
                 self._calibration.record_pe_user(self._pe.pe_user)
             else:  # internet / model — канал мира
                 self._calibration.record_pe_world(self._pe.pe_world)
+            # Наблюдательная дуга §8.3: из внешнего референта выводим целевые
+            # значения kappa_calibration (ошибка калибровки мира) и
+            # chi_contradictions (рассинхрон каналов PE — «ко-регулятор ошибается
+            # о мире»). Они применяются к h на ближайшем medium-тике (см. tick()).
+            g1 = self._gains.get_all().sensory_precision
+            alpha_obs = min(1.0, self._alpha_observation * g1)
+            target_kappa = self._calibration.get_calibration_error_world()
+            self._pending_kappa += alpha_obs * (target_kappa - self._pending_kappa)
+            target_chi = abs(self._pe.pe_world - self._pe.pe_user)
+            self._pending_chi += alpha_obs * (target_chi - self._pending_chi)
             self._last_prediction[source] = observed
         elif isinstance(observation, str):
             # Текст: trust/PE не обновляем — только сохраняем наблюдение.
