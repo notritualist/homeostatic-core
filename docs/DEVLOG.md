@@ -1,5 +1,17 @@
 # Development Log (Summary)
 
+## 2026-12-13 — Fix: restart restores the WHOLE latest state (coordinator + PE)
+
+- **problem:** the P0 "restart continues the loop" restore covered only the facade `_tick_counter`, NOT the `LayerCoordinator._tick` counter (daemon `start()/stop()`), so in the background the medium layer appended `tick=1,…` instead of `record.tick+1`. Also the separate PE channels `pe_user`/`pe_world` (persisted in V001) were reset to `(0,0)` — facade, controller (PE bonus in G(a)) and medium layer.
+- **`coordinator.py` (1.1.0):** `restore_tick(tick)` — thread-safe set of `_tick` to the last record tick.
+- **`medium_layer.py` (1.9.0):** `restore_pe(pe)` — the next medium write carries the restored PE, not 0.
+- **`__init__.py` `_restore_from_record`:** calls `self._coordinator.restore_tick(record.tick)` and restores PE (`self._pe = record.pe`, `controller.record_prediction_error`, `medium.restore_pe`).
+- **`scripts/check_restart.py`:** console check (§0.5) — manual path (10 ticks → restart → `tick=11`, g/mode/F/PE match) and daemon path (coordinator counter + continuation), PASS/FAIL per element.
+- **tests:** `test_layers::test_coordinator_restore_tick`, `test_layers::test_medium_restore_pe`, `test_restart::test_restart_restores_coordinator_tick`, `test_restart::test_restart_restores_pe_channels`. Checks: `pytest tests/` → **377 passed, 5 xfailed**; `python scripts/check_restart.py` → RESULT: PASS.
+- **left unrestored on purpose (§0.5):** trust/calibration/predictor — derived artifacts (artifact_store, Part 2b); `_delta_plus_window`, `_prev_sigma_mean`, `_last_prediction`, `_last_h`, `ticks_in_current` — transient counters/predictors.
+
+
+
 ## 2026-12-13 — Fix: calibration closed on both channels + world weighted by actual source
 
 - **problem (observational arc §8.3):** the separate calibration was split at the write level but closed into the loop only on the world channel: `kappa_calibration = get_calibration_error_world()`. The user EMA (`get_calibration_error_user`) was read only in `get_calibration_errors()` → `pe_user_smoothing` inert. Also `observe(source="internet")` updated `trust["internet"]`, while PE_world and `compute_F` hardcoded `trust.get("model")` → the `internet` channel was write-only (`initial_internet` dead).

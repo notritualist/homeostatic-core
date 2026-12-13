@@ -270,3 +270,63 @@ def test_restart_no_arousal_spike(clean_tables: None) -> None:
     # полного F — то есть F_prev действительно вычтен.
     assert abs(f_after - f_before) < f_after
 
+
+# ----------------------------------------------------------------------
+# 8. Daemon-путь: счётчик координатора продолжается, а не начинается с 1
+# ----------------------------------------------------------------------
+def test_restart_restores_coordinator_tick(clean_tables: None) -> None:
+    """Счётчик координатора (start/stop) и его medium-шаг продолжают рестарт.
+
+    Координатор ведёт СВОЙ счётчик ``_tick``, отдельный от фасадного. Без
+    восстановления daemon-режим после рестарта писал бы tick с 1 вместо
+    ``record.tick + 1`` — контур «начинался заново» в фоне (§0.5).
+    """
+    core1 = _new_core(budget_margin=0.10)
+    for i in range(10):
+        core1.tick(now_ts=1000.0 + i)
+    assert core1._state_store.count() == 10
+
+    core2 = _new_core(budget_margin=0.10)  # «рестарт»
+    # Счётчик координатора восстановлен к номеру последней записи, а не 0.
+    assert core2._coordinator._tick == 10
+
+    # Синхронный medium-шаг координатора (тот же код, что зовёт daemon-поток)
+    # пишет следующий тик, а не начинает с 1.
+    core2._coordinator._medium_tick_once()
+    record = core2._state_store.read_full_latest()
+    assert record is not None
+    assert record.tick == 11
+
+
+# ----------------------------------------------------------------------
+# 9. PE-каналы продолжаются с последней записи, а не с 0
+# ----------------------------------------------------------------------
+def test_restart_restores_pe_channels(clean_tables: None) -> None:
+    """Раздельные PE_user/PE_world восстанавливаются из последней записи (§0.8)."""
+    core1 = _new_core(budget_margin=0.10)
+    # Внешние наблюдения → ненулевые PE-каналы (иначе тест тривиален).
+    core1.observe(0.1, "user", "factual")
+    core1.observe(0.9, "user", "factual")
+    core1.observe(0.2, "internet", "factual")
+    core1.observe(0.8, "internet", "factual")
+    for i in range(5):
+        core1.tick(now_ts=1000.0 + i)
+
+    pe1 = core1.get_prediction_errors()
+    assert pe1.pe_user > 0.0 and pe1.pe_world > 0.0
+
+    core2 = _new_core(budget_margin=0.10)  # «рестарт»
+    pe2 = core2.get_prediction_errors()
+    assert pe2.pe_user == pytest.approx(pe1.pe_user)
+    assert pe2.pe_world == pytest.approx(pe1.pe_world)
+    # Контроллер тоже видит восстановленные PE (PE-бонус G(a) непрерывен).
+    assert core2._controller._pe_user == pytest.approx(pe1.pe_user)
+    assert core2._controller._pe_world == pytest.approx(pe1.pe_world)
+
+    # Следующая запись medium несёт восстановленный PE, а не (0,0).
+    core2.tick(now_ts=2000.0)
+    record = core2._state_store.read_full_latest()
+    assert record is not None
+    assert record.pe.pe_user == pytest.approx(pe1.pe_user)
+    assert record.pe.pe_world == pytest.approx(pe1.pe_world)
+

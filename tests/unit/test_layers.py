@@ -773,6 +773,41 @@ def test_medium_records_external_pe(genome):
     assert pe.pe_world == pytest.approx(abs(0.5 - 0.7) * trust.get("model"))
 
 
+# ----------------------------------------------------------------------
+# Восстановление состояния (рестарт: продолжение контура, §0.5)
+# ----------------------------------------------------------------------
+def test_coordinator_restore_tick(genome):
+    """restore_tick выставляет счётчик; следующий _next_tick продолжает с +1.
+
+    Координатор ведёт СВОЙ счётчик тиков (потоки fast/medium/slow), отдельный
+    от фасадного. При рестарте он обязан продолжаться с номера последней записи,
+    иначе daemon-режим писал бы tick с 1.
+    """
+    coordinator = _make_coordinator(genome, _MockStore())
+
+    coordinator.restore_tick(42)
+
+    assert coordinator._tick == 42
+    assert coordinator._next_tick() == 43
+
+
+def test_medium_restore_pe(genome):
+    """restore_pe переносит PE-каналы в следующую запись (PE не обнуляется).
+
+    Без восстановления первая medium-запись после рестарта унесла бы (0,0),
+    хотя pe_user/pe_world персистентны в V001 (§0.8).
+    """
+    store = _MockStore()
+    medium = _make_medium(genome, _MockController(f_t=0.5), store)
+
+    medium.restore_pe(PredictionError(pe_user=0.25, pe_world=0.75))
+    medium.tick(StateVector(), tick=0)
+
+    written = store.writes[-1]
+    assert written["pe"].pe_user == pytest.approx(0.25)
+    assert written["pe"].pe_world == pytest.approx(0.75)
+
+
 
 
 

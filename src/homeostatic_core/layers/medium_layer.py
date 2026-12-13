@@ -49,8 +49,8 @@ so a legitimate channel asymmetry never forces PROTECTION through chi
 (chi_contradictions stays 0.0 until the contradiction_tracker, phase 3).
 """
 
-__version__ = "1.8.0"
-__description__ = "Medium layer: consolidation tick, efferent closure, band-entry valence, sleep gating, state append, outcome provenance, PE channel divergence in metadata, source-weighted external PE, restart restore, per-variable support on predicted_next"
+__version__ = "1.9.0"
+__description__ = "Medium layer: consolidation tick, efferent closure, band-entry valence, sleep gating, state append, outcome provenance, PE channel divergence in metadata, source-weighted external PE, restart restore (sleep counters + PE), per-variable support on predicted_next"
 
 import logging
 from dataclasses import replace
@@ -166,6 +166,22 @@ class MediumLayer:
             "sp_at_last_sleep=%.4f",
             self._ticks_since_last_sleep,
             self._sp_at_last_sleep,
+        )
+
+    def restore_pe(self, pe: PredictionError) -> None:
+        """Восстанавливает раздельные PE-каналы из последней записи (§0.5, §0.8).
+
+        ``pe`` — ``pe_user``/``pe_world`` последней версии состояния. Без этого
+        следующая medium-запись унесла бы ``(0, 0)``, и каналы предсказательной
+        ошибки «обнулялись» бы на каждом рестарте, хотя они персистентны в V001.
+        В историю метод ничего не пишет: это продолжение уже записанного PE, а не
+        новое событие.
+        """
+        self._pe = pe
+        logger.debug(
+            "Medium PE restored: pe_user=%.4f pe_world=%.4f",
+            pe.pe_user,
+            pe.pe_world,
         )
 
     def _coreg_internalization_detail(self) -> Optional[dict[str, float]]:

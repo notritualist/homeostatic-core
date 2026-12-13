@@ -22,8 +22,8 @@ wait through Event.wait(timeout) (not time.sleep), so stop() is instant even for
 the 600 s slow layer.
 """
 
-__version__ = "1.0.0"
-__description__ = "Coordinator: fast/medium/slow threads over the state store"
+__version__ = "1.1.0"
+__description__ = "Coordinator: fast/medium/slow threads over the state store with restart tick restore"
 
 import logging
 import threading
@@ -118,6 +118,25 @@ class LayerCoordinator:
         with self._lock:
             self._tick += 1
             return self._tick
+
+    # ------------------------------------------------------------------
+    # Восстановление состояния (рестарт: продолжение контура, §0.5)
+    # ------------------------------------------------------------------
+    def restore_tick(self, tick: int) -> None:
+        """Восстанавливает монотонный счётчик тиков после рестарта (§0.5).
+
+        У координатора СВОЙ счётчик ``_tick`` (потоки fast/medium/slow зовут
+        ``_next_tick``), отдельный от фасадного ``HomeostaticCore._tick_counter``.
+        Без восстановления автономный режим ``start()``/``stop()`` после рестарта
+        начинал бы нумерацию тиков с 1 вместо ``record.tick + 1`` — контур
+        «начинался заново», хотя история в БД есть.
+
+        ``tick`` — номер тика последней записи журнала. В историю метод ничего
+        не пишет: первая новая medium-запись будет ``tick + 1``.
+        """
+        with self._lock:
+            self._tick = int(tick)
+        logger.debug("LayerCoordinator tick restored: %s", self._tick)
 
     # ------------------------------------------------------------------
     # Циклы потоков

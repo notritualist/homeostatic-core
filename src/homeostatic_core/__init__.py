@@ -407,17 +407,28 @@ class HomeostaticCore:
         """Восстанавливает состояние контура из последней записи журнала (§0.5).
 
         Рестарт ПРОДОЛЖАЕТ контур, а не начинает заново. Переносим счётчик
-        тика, режим и гистерезис, прошлую свободную энергию (F_hat), sleep-
-        счётчики и каналы ко-регуляции. В историю НИЧЕГО не пишем: первая новая
-        запись будет обычным medium-тиком с ``tick = record.tick + 1``.
+        тика (фасадный и координатора), режим и гистерезис, прошлую свободную
+        энергию (F_hat), раздельные PE-каналы, sleep-счётчики и каналы
+        ко-регуляции. В историю НИЧЕГО не пишем: первая новая запись будет
+        обычным medium-тиком с ``tick = record.tick + 1``.
         """
         self._tick_counter = int(record.tick)
+        # Счётчик тиков координатора (daemon-путь start()/stop()) — ОТДЕЛЬНЫЙ от
+        # фасадного: без этого автономные потоки писали бы tick с 1, а не с
+        # record.tick + 1, и контур «начинался заново» в фоновом режиме.
+        self._coordinator.restore_tick(int(record.tick))
         # Режим и гистерезис: ticks_in_current не персистентен → 0 (влияет лишь
         # на нормализацию T_stable первого тика, не на выбор режима).
         self._modes.restore(record.mode, 0)
         # Прошлая свободная энергия — F_hat шага усилений (§8.1): без неё первый
         # тик дал бы спайк S_t = полный F и поднял arousal_gain.
         self._controller.restore(last_F=float(record.F_t))
+        # Раздельные PE-каналы (§0.8) продолжаются с последней записи, а не с 0:
+        # фасад (get_prediction_errors), контроллер (PE-бонус G(a)) и medium-слой
+        # (пишется в следующую версию) должны видеть те же pe_user/pe_world.
+        self._pe = record.pe
+        self._controller.record_prediction_error(record.pe)
+        self._medium.restore_pe(record.pe)
         # Sleep-счётчики medium-слоя — из последней записи с metadata.slept=True.
         last_sleep = self._find_last_sleep_record()
         if last_sleep is not None:
@@ -440,7 +451,7 @@ class HomeostaticCore:
         self._pending_kappa = float(record.h.kappa_calibration)
         mode_value = record.mode.value if isinstance(record.mode, Mode) else record.mode
         logger.info(
-            "HomeostaticCore restored from tick=%s mode=%s (g, F, sleep, coreg)",
+            "HomeostaticCore restored from tick=%s mode=%s (g, F, mode, pe, sleep, coreg)",
             record.tick,
             mode_value,
         )

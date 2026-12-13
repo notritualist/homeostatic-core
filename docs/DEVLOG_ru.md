@@ -1,5 +1,17 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — Фикс: рестарт восстанавливает ВСЁ крайнее состояние (координатор + PE)
+
+- **проблема:** P0-фикс «рестарт продолжает контур» восстанавливал только фасадный `_tick_counter`, но НЕ счётчик `LayerCoordinator._tick` (daemon-путь `start()/stop()`), поэтому в фоне после рестарта medium-слой писал `tick=1,…` вместо `record.tick+1`. Плюс раздельные PE-каналы `pe_user`/`pe_world` (персистентны в V001) сбрасывались в `(0,0)` — фасад, контроллер (PE-бонус G(a)) и medium-слой.
+- **`coordinator.py` (1.1.0):** `restore_tick(tick)` — потокобезопасно ставит `_tick` к номеру последней записи.
+- **`medium_layer.py` (1.9.0):** `restore_pe(pe)` — следующая medium-запись несёт восстановленный PE, а не 0.
+- **`__init__.py` `_restore_from_record`:** вызывает `self._coordinator.restore_tick(record.tick)` и восстанавливает PE (`self._pe = record.pe`, `controller.record_prediction_error`, `medium.restore_pe`).
+- **`scripts/check_restart.py`:** консольный чек (§0.5) — ручной путь (10 тиков → рестарт → `tick=11`, g/mode/F/PE совпали) и daemon-путь (счётчик координатора + продолжение), PASS/FAIL по каждому элементу.
+- **тесты:** `test_layers::test_coordinator_restore_tick`, `test_layers::test_medium_restore_pe`, `test_restart::test_restart_restores_coordinator_tick`, `test_restart::test_restart_restores_pe_channels`. Проверки: `pytest tests/` → **377 passed, 5 xfailed**; `python scripts/check_restart.py` → RESULT: PASS.
+- **осознанно НЕ восстанавливаем (§0.5):** trust/calibration/predictor — производные артефакты (artifact_store, Часть 2b); `_delta_plus_window`, `_prev_sigma_mean`, `_last_prediction`, `_last_h`, `ticks_in_current` — транзиентные счётчики/предикторы.
+
+
+
 ## 2026-12-13 — Фикс: калибровка замкнута по обоим каналам + вес мира по фактическому source
 
 - **проблема (наблюдательная дуга §8.3):** раздельная калибровка была разделена на записи, но в контур замкнута только по миру: `kappa_calibration = get_calibration_error_world()`. Пользовательский EMA (`get_calibration_error_user`) читался лишь в `get_calibration_errors()` → `pe_user_smoothing` инертен. Плюс `observe(source="internet")` обновлял `trust["internet"]`, а PE_world и `compute_F` брали хардкод `trust.get("model")` → канал `internet` write-only (`initial_internet` мёртв).
