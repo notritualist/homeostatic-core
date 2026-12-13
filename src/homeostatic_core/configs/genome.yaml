@@ -113,6 +113,8 @@ tier_1:
     initial_internet: 0.50
     initial_model: 0.45
     initial_self_probe: 0.60
+    # Масштаб согласия для непрерывных каналов (§8.5): 1 - min(1, |ô-o|/pe_epsilon)
+    pe_epsilon: 0.1
 
   layers:
     fast_interval_ms: 200
@@ -144,6 +146,8 @@ tier_1:
   fallback:
     safe_actions: [wait, query_user]
     budget_panic_threshold: 0.20
+    # Высокая сепарация → query_user (согласовано с coregulation.threshold_repair)
+    separation_repair_threshold: 0.50
 
   # Предсказательные цели, причинно независимые от ко-регулятора (§0.9, §8.10)
   predictive_goals:

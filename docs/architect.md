@@ -1,6 +1,6 @@
 # homeostatic-core architecture
 
-Current state: Phase 0, stage 0.8 complete — gains, valence, modes (0.7) and coregulation (0.8): trusted channels, real-time separation, exponential proximity, repair, internalization (initial_support -> target_support), breach lives in trust; 11 new tests (150 total). Package version 0.1.0. Stage 0.9 (controller/shield) is next.
+Current state: Phase 0, stage 0.9a complete — controller periphery: HeuristicTransition (six active actions, REFUSE->ValueError), ViabilityShield (hard gate: Tier 0->budget->threat->REFUSE, phase as a parameter), FallbackPolicy (no predictor/self_model/controller, threshold from genome), TrustScorer (per-query-type weights {user,internet,model,self_probe}); 31 new tests (181 total). Package version 0.1.0. Stage 0.9b (RuleController + calibration) is next.
 
 homeostatic-core/
 ├── pyproject.toml                 # Package metadata, setuptools src-layout, pytest
@@ -41,6 +41,10 @@ homeostatic-core/
 │       ├── valence.py             # Valence (0.7): compute() + replay_priority() (§5)
 │       ├── modes.py               # Mode gate (0.7): hysteresis, immediate PROTECTION on violation, layer_schedule (§6)
 │       ├── coregulation.py        # Co-regulation (0.8): channels, separation/trust, repair, internalization
+│       ├── predictor.py           # Action heuristic (0.9a): HeuristicTransition, predict(h,a,genome,F=0)
+│       ├── viability_shield.py    # Hard gate (0.9a): check(h,a,gains,phase) -> ShieldResult
+│       ├── fallback_policy.py     # Predictor-free fallback (0.9a): choose(h) -> Action
+│       ├── trust_scorer.py        # Trust (0.9a): per-query-type weights {user,internet,model,self_probe}, pe_epsilon
 │       ├── configs/
 │       │   ├── genome.yaml        # Core genome: Tier 0/1/2 + ontogeny (verbatim §10.2)
 │       │   ├── interoception_config.yaml  # Sensors (0.6): servers, criticality, type_pattern, fallback
@@ -78,7 +82,11 @@ homeostatic-core/
 │       ├── test_gains.py               # 22 gain tests: targets, step, application points, clipping
 │       ├── test_valence.py             # 8 valence tests: compute + replay priority
 │       ├── test_modes.py               # 11 mode tests: hysteresis, allowed actions, schedule
-│       └── test_coregulation.py        # 11 tests: channels, separation/trust, internalization
+│       ├── test_coregulation.py        # 11 tests: channels, separation/trust, internalization
+│       ├── test_heuristic_transition.py # 11 items: six actions, F-scaling, REFUSE, immutability
+│       ├── test_viability_shield.py     # 9 tests: gate order, budget, threat, REFUSE/phase
+│       ├── test_fallback.py             # 5 tests: wait/query_user, genome-driven thresholds
+│       └── test_trust_scorer.py         # 6 tests: per-query-type, discrete/continuous, clipping
 └── scripts/
     ├── check_substrate_availability.py  # Substrate pre-flight check (0.6a; manual, not pytest)
     └── monitor_interoception.py         # Live interoception monitor (0.6b, real substrate)

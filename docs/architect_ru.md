@@ -1,6 +1,6 @@
 # Архитектура homeostatic-core
 
-Текущее состояние: Фаза 0, этап 0.8 завершён — gains, valence, modes (0.7) и coregulation (0.8): доверенные каналы, separation по реальному времени, proximity-экспонента, repair, интернализация (initial_support → target_support), breach живёт в trust; 11 новых тестов (150 всего). Пакет 0.1.0. Этап 0.9 (контроллер/щит) ещё впереди.
+Текущее состояние: Фаза 0, этап 0.9a завершён — периферия контроллера: HeuristicTransition (эвристика переходов на 6 активных действий, REFUSE→ValueError), ViabilityShield (жёсткий гейт: Tier 0→бюджет→threat→REFUSE, phase параметром), FallbackPolicy (без predictor/self_model/controller, порог из генома), TrustScorer (веса по {user,internet,model,self_probe}); 31 новый тест (181 всего). Пакет 0.1.0. Этап 0.9b (RuleController + калибровка) впереди.
 
 homeostatic-core/
 ├── pyproject.toml                 # Метаданные пакета, setuptools src-layout, pytest
@@ -41,6 +41,10 @@ homeostatic-core/
 │       ├── valence.py             # Валентность (0.7): compute() + replay_priority() (§5)
 │       ├── modes.py               # Гейт режимов (0.7): гистерезис, немедленный PROTECTION при нарушении (§6)
 │       ├── coregulation.py        # Ко-регуляция (0.8): каналы, separation/trust, repair, интернализация
+│       ├── predictor.py           # Эвристика переходов (0.9a): HeuristicTransition, predict(h,a,genome,F=0)
+│       ├── viability_shield.py    # Жёсткий гейт (0.9a): check(h,a,gains,phase) → ShieldResult
+│       ├── fallback_policy.py     # Безопасный fallback (0.9a): choose(h) → Action, без predictor/self_model
+│       ├── trust_scorer.py        # Доверие (0.9a): веса по {user,internet,model,self_probe}, pe_epsilon
 │       ├── configs/
 │       │   ├── genome.yaml        # Геном ядра: Tier 0/1/2 + ontogeny (дословно §10.2)
 │       │   ├── interoception_config.yaml  # Датчики (0.6): servers, criticality, type_pattern, fallback
@@ -78,7 +82,11 @@ homeostatic-core/
 │       ├── test_gains.py               # 22 теста: цели, шаг, точки применения, клип
 │       ├── test_valence.py             # 8 тестов: compute + replay priority
 │       ├── test_modes.py               # 11 тестов: гистерезис, allowed_actions, schedule
-│       └── test_coregulation.py        # 11 тестов: каналы, separation/trust, интернализация
+│       ├── test_coregulation.py        # 11 тестов: каналы, separation/trust, интернализация
+│       ├── test_heuristic_transition.py # 11 item: 6 действий, F-масштаб, REFUSE, неизменяемость
+│       ├── test_viability_shield.py     # 9 тестов: порядок гейта, бюджет, threat, REFUSE/phase
+│       ├── test_fallback.py             # 5 тестов: wait/query_user, пороги из генома
+│       └── test_trust_scorer.py         # 6 тестов: per-query-type, дискрет/непрерыв, клип
 └── scripts/
     ├── check_substrate_availability.py  # Предполётный чек субстрата (0.6a; ручной, не pytest)
     └── monitor_interoception.py         # Живой монитор интероцепции (0.6b, реальное железо)

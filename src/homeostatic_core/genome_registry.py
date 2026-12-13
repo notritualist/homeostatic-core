@@ -16,7 +16,7 @@ homeostatic_core.hc_genome_registry (V002). The column tier is a technical
 NOT NULL filler for version/generation, not a semantic Tier 0.
 """
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 __description__ = "Read-only three-tier genome registry with explicit validation"
 
 import copy
@@ -31,7 +31,7 @@ from psycopg.types.json import Jsonb
 
 from homeostatic_core.errors import ConfigError, NotLoadedError, ReadOnlyError
 from homeostatic_core.invariants import _OPS, check_all
-from homeostatic_core.types import GainVector, StateVector
+from homeostatic_core.types import ACTIVE_ACTIONS, GainVector, StateVector
 
 if TYPE_CHECKING:  # Импорт только для подсказок типов, чтобы не тянуть БД зря.
     from db_manager.db_manager import CoreDBManager
@@ -459,6 +459,8 @@ class GenomeRegistry:
         self._validate_gain_bounds(errors, tier_1)
         self._validate_knees(errors, tier_1)
         self._validate_simple_sections(errors, tier_1)
+        self._validate_trust(errors, tier_1)
+        self._validate_fallback(errors, tier_1)
         self._validate_endogenous(errors, tier_1)
         self._validate_yoked(errors, tier_1)
         self._validate_predictive_goals(errors, tier_1)
@@ -628,6 +630,64 @@ class GenomeRegistry:
         for section in ("valence", "modes", "controller", "trust", "layers", "fallback"):
             if not isinstance(tier_1.get(section), dict):
                 errors.append(f"tier_1.{section} must be a mapping")
+
+    def _validate_trust(
+        self, errors: list[str], tier_1: dict[str, Any]
+    ) -> None:
+        """Проверяет веса доверия: beta/theta/initial/pe_epsilon (§8.5)."""
+        trust = tier_1.get("trust")
+        if not isinstance(trust, dict):
+            errors.append("tier_1.trust must be a mapping")
+            return
+
+        beta = _number_or_none(trust.get("beta_weight"))
+        if beta is None or not (0.0 < beta <= 1.0):
+            errors.append("tier_1.trust.beta_weight must be in (0, 1]")
+
+        theta = _number_or_none(trust.get("theta_min"))
+        if theta is None or not (0.0 <= theta <= 1.0):
+            errors.append("tier_1.trust.theta_min must be in [0, 1]")
+
+        for key in ("initial_user", "initial_internet", "initial_model", "initial_self_probe"):
+            value = _number_or_none(trust.get(key))
+            if value is None or not (0.0 <= value <= 1.0):
+                errors.append(f"tier_1.trust.{key} must be in [0, 1]")
+
+        epsilon = _number_or_none(trust.get("pe_epsilon"))
+        if epsilon is None or epsilon <= 0.0:
+            errors.append("tier_1.trust.pe_epsilon must be positive")
+
+    def _validate_fallback(
+        self, errors: list[str], tier_1: dict[str, Any]
+    ) -> None:
+        """Проверяет fallback: безопасные действия и пороги (бюджет, сепарация)."""
+        fallback = tier_1.get("fallback")
+        if not isinstance(fallback, dict):
+            errors.append("tier_1.fallback must be a mapping")
+            return
+
+        actions = fallback.get("safe_actions")
+        if not isinstance(actions, list) or not actions:
+            errors.append("tier_1.fallback.safe_actions must be a non-empty list")
+        else:
+            valid = {action.value for action in ACTIVE_ACTIONS}
+            for name in actions:
+                if name not in valid:
+                    errors.append(
+                        f"tier_1.fallback.safe_actions has unknown action {name!r}"
+                    )
+
+        budget = _number_or_none(fallback.get("budget_panic_threshold"))
+        if budget is None or not (0.0 < budget < 1.0):
+            errors.append(
+                "tier_1.fallback.budget_panic_threshold must be in (0, 1)"
+            )
+
+        separation = _number_or_none(fallback.get("separation_repair_threshold"))
+        if separation is None or not (0.0 < separation < 1.0):
+            errors.append(
+                "tier_1.fallback.separation_repair_threshold must be in (0, 1)"
+            )
 
     def _validate_endogenous(
         self, errors: list[str], tier_1: dict[str, Any]
@@ -1004,9 +1064,14 @@ class GenomeRegistry:
         return self._tier_1_section("controller")
 
     def get_trust_params(self) -> dict[str, Any]:
-        """Возвращает параметры доверия к каналам."""
+        """Возвращает параметры доверия к каналам (включая pe_epsilon, §8.5)."""
         self.ensure_loaded()
         return self._tier_1_section("trust")
+
+    def get_fallback_params(self) -> dict[str, Any]:
+        """Возвращает параметры безопасного fallback (safe_actions и пороги)."""
+        self.ensure_loaded()
+        return self._tier_1_section("fallback")
 
     def get_layer_params(self) -> dict[str, Any]:
         """Возвращает интервалы слоёв и множители fast-тиков."""

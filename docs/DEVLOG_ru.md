@@ -1,5 +1,16 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — Фаза 0, этап 0.9a «Периферия контроллера»
+
+- `predictor.py`: `HeuristicTransition` — stateless `predict(h, action, genome, F=0.0)` на 6 активных действий; REFUSE → `ValueError`; `replace(h)` (вход не мутируется); не клипает h' (выход за полосу штрафуется через `ρ_i` в §8.1). `F` входит только в ветку WAIT (`min(F, f_sat)`).
+- `viability_shield.py`: `ViabilityShield(genome, interoception=None, heuristic, phase=0)`; `check(h, action, gains, phase=None)` в фиксированном порядке Tier 0 → бюджет → threat → REFUSE. `heuristic` инжектируется (принцип #29); `phase` — параметр (None → self._phase).
+- `fallback_policy.py`: `FallbackPolicy(genome)`; `choose(h)` без predictor/self_model/controller (принцип #11); порог `separation_repair_threshold` и `safe_actions` из `tier_1.fallback`.
+- `trust_scorer.py`: `TrustScorer(genome)`; `_weights` по `{user,internet,model,self_probe}`; дискретное согласие `1[ô=o]`, непрерывное `1−min(1,|ô−o|/pe_epsilon)`; клип `[theta_min,1.0]`.
+- Геном §10.2: `trust.pe_epsilon: 0.1`, `fallback.separation_repair_threshold: 0.50`. `genome_registry.py` → 1.2.0: `get_fallback_params()`, `_validate_trust`, `_validate_fallback`.
+- Тесты (без БД): эвристика 11 item, щит 9, fallback 5, trust 6 = 31 item (всего 181).
+- Проверки: `pytest tests/` → `181 passed`.
+
+
 ## 2026-12-13 — Фаза 0, этап 0.8 «Ко-регуляция»
 
 - `coregulation.py`: `TrustedChannel` (data-only, 5 полей) + внутренний `_ChannelState` + `CoregulationManager` (register/on_contact/on_separation/on_breach/reactivate/update/needs_repair/repair_action/regulatory_support/advance_internalization/internalization/channel_snapshot/log_event).

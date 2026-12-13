@@ -1,5 +1,16 @@
 # Development Log (Summary)
 
+## 2026-12-13 — Phase 0, Stage 0.9a "Controller Periphery"
+
+- `predictor.py`: `HeuristicTransition` — stateless `predict(h, action, genome, F=0.0)` over the six active actions; REFUSE -> `ValueError`; `replace(h)` (input not mutated); does not clip h' (out-of-band is penalised through `ρ_i` in §8.1). `F` enters only the WAIT branch (`min(F, f_sat)`).
+- `viability_shield.py`: `ViabilityShield(genome, interoception=None, heuristic, phase=0)`; `check(h, action, gains, phase=None)` with the fixed order Tier 0 -> budget -> threat -> REFUSE. `heuristic` is injected (principle #29); `phase` is a parameter (None -> self._phase).
+- `fallback_policy.py`: `FallbackPolicy(genome)`; `choose(h)` without predictor/self_model/controller (principle #11); `separation_repair_threshold` and `safe_actions` from `tier_1.fallback`.
+- `trust_scorer.py`: `TrustScorer(genome)`; `_weights` over `{user,internet,model,self_probe}`; discrete agreement `1[ô=o]`, continuous `1−min(1,|ô−o|/pe_epsilon)`; clipped to `[theta_min,1.0]`.
+- Genome §10.2: `trust.pe_epsilon: 0.1`, `fallback.separation_repair_threshold: 0.50`. `genome_registry.py` -> 1.2.0: `get_fallback_params()`, `_validate_trust`, `_validate_fallback`.
+- Tests (DB-free): heuristic 11 items, shield 9, fallback 5, trust 6 = 31 items (181 total).
+- Checks: `pytest tests/` -> `181 passed`.
+
+
 ## 2026-12-13 — Phase 0, Stage 0.8 "Co-regulation"
 
 - `coregulation.py`: `TrustedChannel` (data-only, 5 fields) + internal `_ChannelState` + `CoregulationManager` (register/on_contact/on_separation/on_breach/reactivate/update/needs_repair/repair_action/regulatory_support/advance_internalization/internalization/channel_snapshot/log_event).
