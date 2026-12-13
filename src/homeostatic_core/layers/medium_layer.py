@@ -13,6 +13,8 @@ valence history (F_prev, margin_prev), and runs the full cycle:
     -> sleep gate (§8.8: full by sleep_pressure_trigger, micro by
     micro_sleep_pressure_trigger or micro_sleep_interval_ticks +
     micro_sleep_force_delta) -> relief when the gate fires
+    -> efferent closure (§8.3): the executed action's epistemic effect (the four
+    sigma_* fields) is applied to the real h, floored at its band minima
     -> append a new state version.
 
 The medium tick is the natural place for the sleep gate: it already counts
@@ -35,8 +37,8 @@ dedicated record_prediction_errors entry point; on phase 0.10b they default to
 (0.0, 0.0), never None.
 """
 
-__version__ = "1.1.0"
-__description__ = "Medium layer: consolidation tick, sleep gating and state append"
+__version__ = "1.2.0"
+__description__ = "Medium layer: consolidation tick, efferent closure, sleep gating, state append"
 
 import logging
 from dataclasses import replace
@@ -230,8 +232,6 @@ class MediumLayer:
         sp = self._endogenous.update_sleep_pressure(
             float(h.sleep_pressure), f_t, surprise, 0
         )
-        # 6) Обновляем sleep_pressure В h ДО записи (иначе в журнал уйдёт старое).
-        h2 = replace(h, sleep_pressure=sp)
 
         # 6b) Gating сна (§8.8). Medium-тик сам считает medium-тики с прошлого
         #     сна и решает, пора ли спать. Full — по абсолютному порогу sp,
@@ -247,18 +247,45 @@ class MediumLayer:
             sp_after = self._endogenous.update_sleep_pressure(
                 sp, f_t, 0.0, int(sleep_report.replayed)
             )
-            h2 = replace(h2, sleep_pressure=sp_after)
             self._ticks_since_last_sleep = 0
             self._sp_at_last_sleep = sp_after
 
         # 7) Предсказание следующего состояния для ИСПОЛНЯЕМОГО действия (после
-        #    щита). Используем общий эвристический переход контроллера (принцип
-        #    #29) и тот же вход h и F_t, что были при выборе действия. Так
-        #    predicted_next относится именно к исполняемому действию, а не к
-        #    заблокированному щитом, и совпадает с h_next из расчёта G(a).
+        #    щита) — общий HeuristicTransition контроллера (принцип #29), тот же
+        #    вход h и F_t, что в G(a). predicted_next относится к исполняемому
+        #    действию, а не к заблокированному щитом.
         h_pred = self._controller.heuristic.predict(
             h, action.action_type, self._genome, F=f_t
         )
+
+        # 7b) ЭФФЕРЕНТНОЕ ЗАМЫКАНИЕ (§8.3). Раньше эффект действия уходил только
+        #     в metadata.predicted_next, а реальное h не менялось — эпистемические
+        #     поля группы C (sigma_*) застывали на дефолтах. Это оставляло
+        #     эфферентную дугу разомкнутой: контур «вечно исследует», выбирая
+        #     действия для снижения неопределённости, но неопределённость не
+        #     снижается. Теперь исполненное действие применяется к реальному h.
+        #
+        #     Переносим ТОЛЬКО четыре sigma_* (это предмет §8.3). Остальные поля
+        #     управляются своими модулями и НЕ берутся из эвристики:
+        #       - sleep_pressure — endogenous (sp_after, списание сна уже учтено);
+        #       - budget_margin — внешний адаптер (Фаза 2); иначе WAIT за ~1000
+        #         тиков обнулил бы бюджет и поднял ложный budget_floor;
+        #       - coreg_separation — coreg.update (время) + notify_contact
+        #         (реальный контакт); «QUERY_USER лечит separation» из эвристики
+        #         сломало бы динамику дистресса/починки.
+        h_next = replace(
+            h,
+            sigma_self=h_pred.sigma_self,
+            sigma_user=h_pred.sigma_user,
+            sigma_world=h_pred.sigma_world,
+            sigma_meta=h_pred.sigma_meta,
+            sleep_pressure=sp_after,
+        )
+        # Нижний пол C/E по полосам генома: высокая sigma — легитимный приор
+        # «не знаю», её снижают ДЕЙСТВИЯ, а не clamp. Ограничиваем только уход
+        # НИЖЕ полосы (неопределённость не может стать отрицательной), чтобы
+        # ε-исследование в STABILITY не уводило sigma в минус.
+        h_next = self._floor_epistemic(h_next)
 
         # 8) Метаданные записи: действие и его провенанс плюс предсказание.
         #    Благодаря им триплет (h_t, action, predicted_next, was_explore)
@@ -266,7 +293,8 @@ class MediumLayer:
         #    h_t — это h_vector записи, h_next — h_vector следующей версии.
         #    Поля slept/sleep_* делают цикл сна аудируемым по истории: если
         #    сон сработал в этом тике, в metadata есть режим, число replay,
-        #    twitches и давление сна до/после разгрузки.
+        #    twitches и давление сна до/после разгрузки. predicted_next — сырое
+        #    предсказание эвристики (как участвовало в G(a)).
         metadata = {
             "action": action.action_type.value,
             "source": action.source,
@@ -282,10 +310,10 @@ class MediumLayer:
             metadata["sleep_pressure_before"] = float(sp)
             metadata["sleep_pressure_after"] = float(sp_after)
 
-        # Записываем версию состояния. pe всегда объект (не None).
+        # Записываем версию состояния: реальное h_next с эфферентным эффектом.
         self._state_store.write(
             tick,
-            h2,
+            h_next,
             gains_next,
             f_t,
             valence,
@@ -295,7 +323,7 @@ class MediumLayer:
             metadata=metadata,
         )
 
-        self._last_h = h2
+        self._last_h = h_next
         logger.debug(
             "medium tick=%s mode=%s F=%.4f valence=%.3f sp=%.4f->%.4f slept=%s action=%s",
             tick,
@@ -308,6 +336,25 @@ class MediumLayer:
             action.action_type.value,
         )
         return action
+
+    def _floor_epistemic(self, h: StateVector) -> StateVector:
+        """Поднимает C/E-поля до НИЖНЕЙ границы их полос (нижний пол, не clamp).
+
+        Высокая sigma — легитимный приор «не знаю»: её должна снижать
+        эфферентная дуга (действия), а не clamp, поэтому верхнюю границу полосы
+        мы НЕ трогаем. Ограничиваем только уход НИЖЕ полосы: неопределённость не
+        может стать отрицательной, а ε-исследование в STABILITY (g7≈0.3) не
+        должно уводить sigma_self под band-min. Возвращает новый вектор.
+        """
+        values = h.to_dict()
+        for spec in self._genome.get_setpoints():
+            # Только эпистемические (C) и проприоцептивные (E) поля имеют
+            # осмысленный нижний пол; ресурсы (B) и ко-регуляция (D) — нет.
+            if StateVector.group_of(spec.name) not in ("C", "E"):
+                continue
+            if values[spec.name] < spec.min_val:
+                values[spec.name] = spec.min_val
+        return StateVector(**values)
 
     def _maybe_sleep(
         self,

@@ -90,6 +90,20 @@ def test_F_zero_when_all_in_band(genome):
     assert controller.compute_F(_in_band_state(), GainVector()) == pytest.approx(0.0)
 
 
+def test_F_nonzero_on_default_state(genome):
+    """Дефолтный h — «младенец в неопределённости»: F>0 (эпистемические вне полос).
+
+    Документирует исходную точку до обучения: sigma_self/user/world/meta стартуют
+    вне полос, поэтому F≈0.23>0 и режим EXPLORATION. Это НЕ баг — стартовая
+    неопределённость, которую снижают действия (эфферентное замыкание §8.3).
+    """
+    controller = _make_controller(genome)
+    f_default = controller.compute_F(StateVector(), GainVector())
+    assert f_default > 0.0
+    # Σ ρ по четырём sigma при весе epistemic=1.0: 0.09+0.09+0.01+0.04 = 0.23.
+    assert f_default == pytest.approx(0.23)
+
+
 def test_F_respects_priority_weights(genome):
     """Вес группы важнее величины ρ: resource(100) бьёт proprioception(1)."""
     controller = _make_controller(genome)

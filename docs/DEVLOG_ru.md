@@ -1,5 +1,15 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — Фикс: закрыта эфферентная дуга (группа C больше не заперта в дефолтах)
+
+- **Проблема (рецензия):** группу C (`sigma_self/user/world`, `kappa_calibration`, `sigma_meta`, `chi_contradictions`) и группу E не обновлял никто: fast пишет только `intero_*`/`viability_margin`, `coreg.update` — `coreg_*`, medium — только `sleep_pressure`; эффект действия из `HeuristicTransition.predict` уходил лишь в `metadata.predicted_next`. С дефолтами `sigma`/`kappa` вне полос `E_band≈0.39>0.15` → вечный EXPLORATION, пол F≈1.83, g7≈0.18, ΔF≈0 → NEUTRAL. Действия, выбранные для снижения неопределённости, её не снижали — эфферентная дуга разомкнута («Сизиф»).
+- `types.py`: `kappa_calibration` дефолт `0.5` → `0.0` (в полосе; растёт только на реальном `|conf−acc|` снаружи в Фазе 1).
+- `medium_layer.py` (1.2.0): эфферентное замыкание (§8.3) на medium-тике — эффект ИСПОЛНЕННОГО (после щита) действия переносится в реальное `h`: только четыре `sigma_*` (не `coreg_separation`/`budget`/`sleep_pressure` — у них свои модули). Нижний пол C/E по полосам (`max(h, band.min)`), верх не клампится (высокая sigma — легитимный приор, снижается действиями).
+- Спека §0.6/§3/§8.3/§15 обновлены: две дуги §8.3 (эфферентная с 0.10 + наблюдательная Фаза 1+), инвариант сходимости, критерий 24.
+- Тесты: `test_layers` (+2: эфферентный эффект SELF_PROBE; сепарация не обнуляется), `test_controller` (+`test_F_nonzero_on_default_state`), `test_phase0_diad` (+`test_stability_reached_at_rest`: 1000 тиков здоровой диады → boot-F>0, F↓≈0, STABILITY доминирует, 0 PROTECTION). `test_types` дефолт `kappa` → 0.0.
+- Проверки: `pytest tests/ -q` → 276 passed. Демо-прогон: boot F 0.23 → final ≈0.001, STABILITY 500/500 в конце.
+
+
 ## 2026-12-13 — Фикс: сон по триггерам sleep_pressure, а не по таймеру slow-слоя
 
 - **Проблема:** четыре триггера §8.8 (`sleep_pressure_trigger`, `micro_sleep_pressure_trigger`, `micro_sleep_interval_ticks`, `micro_sleep_force_delta`) объявлены в геноме, но не читались, а slow-слой безусловно звал `sleep_cycle` каждые 600 с. В STABILITY накопление за 300 medium-тиков ≈ 0.027, full sleep разгружал 0.75 → sp не доходил до 0.55; гомеостат сна был инертен по арифметике.

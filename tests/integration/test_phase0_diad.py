@@ -306,6 +306,51 @@ def test_protection_not_entered_at_normal_load() -> None:
 
 
 # ----------------------------------------------------------------------
+# 10b. В покое контур приходит в STABILITY (закрытая эфферентная дуга)
+# ----------------------------------------------------------------------
+def test_stability_reached_at_rest() -> None:
+    """Здоровая диада: неопределённость выучивается, F→0, режим → STABILITY.
+
+    Сценарий рецензента: раньше группа C (sigma_*) не обновлялась никем,
+    E_band≈0.39>0.15 держал режим в EXPLORATION пожизненно, а F имел пол ≈1.83.
+    Эфферентное замыкание (§8.3) переносит эффект действия в реальное h.
+
+    Проверяем ТРЕНД, а не абсолют: младенец стартует в неопределённости (boot-F>0),
+    затем F падает и STABILITY доминирует. 1000 тиков на здоровом субстрате с
+    регулярным контактом caregiver.
+    """
+    core = HomeostaticCore(prod_mode=False)
+    core.register_caregiver("cg", reliability=0.8)
+    _inject_intero(core)  # здоровый субстрат
+
+    f_trace: list[float] = []
+    modes: list[Mode] = []
+    for i in range(1000):
+        if i % 5 == 0:
+            core.notify_contact("cg")  # регулярный контакт держит диаду в полосе
+        core.tick(now_ts=1000.0 + i)
+        record = core._state_store.read_full_latest()
+        assert record is not None
+        f_trace.append(record.F_t)
+        modes.append(record.mode)
+
+    boot_f = f_trace[0]
+    final_f = f_trace[-1]
+    # 1) Младенец стартует в неопределённости → boot-F заметно больше нуля.
+    assert boot_f > 0.1
+    # 2) В покое свободная энергия почти обнуляется (тренд, не абсолют).
+    assert final_f < 0.1
+    assert final_f < boot_f * 0.5
+    # 3) STABILITY доминирует; настоящего EXPLORATION-ада нет.
+    stability = sum(1 for mode in modes if mode == Mode.STABILITY)
+    assert stability > len(modes) * 0.5
+    # 4) Стартовое исследование было (режим выходил в EXPLORATION), затем ушёл.
+    assert Mode.EXPLORATION in modes[:200]
+    # 5) Никакого PROTECTION на здоровом субстрате.
+    assert Mode.PROTECTION not in modes
+
+
+# ----------------------------------------------------------------------
 # 11. PE_user и PE_world записаны в БД (раздельные, ненулевые) — DB-тест
 # ----------------------------------------------------------------------
 def test_pe_user_pe_world_recorded(clean_state_versions: None) -> None:

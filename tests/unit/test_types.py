@@ -46,7 +46,7 @@ EXPECTED_DEFAULTS = {
     "sigma_self": 0.8,
     "sigma_user": 0.9,
     "sigma_world": 0.7,
-    "kappa_calibration": 0.5,
+    "kappa_calibration": 0.0,
     "chi_contradictions": 0.0,
     "sigma_meta": 1.0,
     "coreg_proximity": 1.0,

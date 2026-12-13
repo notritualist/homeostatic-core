@@ -128,7 +128,12 @@ class StateVector:
     sigma_self: float = 0.8
     sigma_user: float = 0.9
     sigma_world: float = 0.7
-    kappa_calibration: float = 0.5
+    # kappa_calibration стартует В ПОЛОСЕ (0.0): на Фазе 0 внешнего референта для
+    # рассогласованности ещё нет, поэтому «предполагаем калибровку». Растёт только
+    # при реальном |conf−acc| снаружи (Фаза 1, пишет CalibrationTracker). Прежний
+    # дефолт 0.5 лежал вне полосы [0.00, 0.10] и держал постоянный пол F≈1.6 и
+    # вечный EXPLORATION даже после того, как действия снижали sigma_*.
+    kappa_calibration: float = 0.0
     chi_contradictions: float = 0.0
     sigma_meta: float = 1.0
 

@@ -1,5 +1,15 @@
 # Development Log (Summary)
 
+## 2026-12-13 — Fix: efferent arc closed (group C no longer frozen at defaults)
+
+- **Problem (review):** group C (`sigma_self/user/world`, `kappa_calibration`, `sigma_meta`, `chi_contradictions`) and group E were written by nobody: fast writes only `intero_*`/`viability_margin`, `coreg.update` writes `coreg_*`, medium only `sleep_pressure`; the action effect from `HeuristicTransition.predict` went only into `metadata.predicted_next`. With `sigma`/`kappa` defaults out of band `E_band≈0.39>0.15` → permanent EXPLORATION, F floor≈1.83, g7≈0.18, ΔF≈0 → NEUTRAL. Actions chosen to reduce uncertainty never reduced it — the efferent arc was open ("Sisyphus").
+- `types.py`: `kappa_calibration` default `0.5` → `0.0` (in band; rises only on real external `|conf−acc|` in Phase 1).
+- `medium_layer.py` (1.2.0): efferent closure (§8.3) on the medium tick — the executed (post-shield) action's effect is applied to the real `h`: the four `sigma_*` only (not `coreg_separation`/`budget`/`sleep_pressure` — they have their own modules). C/E floored at band minima (`max(h, band.min)`), not clamped on top (high sigma is a legitimate prior, lowered by actions).
+- Spec §0.6/§3/§8.3/§15 updated: two arcs of §8.3 (efferent from 0.10 + observation Phase 1+), a convergence invariant, criterion 24.
+- Tests: `test_layers` (+2: SELF_PROBE efferent effect; separation not reset), `test_controller` (+`test_F_nonzero_on_default_state`), `test_phase0_diad` (+`test_stability_reached_at_rest`: 1000 ticks of a healthy dyad → boot-F>0, F↓≈0, STABILITY dominant, 0 PROTECTION). `test_types` kappa default → 0.0.
+- Checks: `pytest tests/ -q` → 276 passed. Demo run: boot F 0.23 → final ≈0.001, STABILITY 500/500 at the end.
+
+
 ## 2026-12-13 — Fix: sleep is gated by sleep_pressure triggers, not the slow timer
 
 - **Problem:** the four §8.8 triggers (`sleep_pressure_trigger`, `micro_sleep_pressure_trigger`, `micro_sleep_interval_ticks`, `micro_sleep_force_delta`) were declared in the genome but never read, while the slow layer called `sleep_cycle` unconditionally every 600 s. In STABILITY 300 medium ticks accumulate only ≈0.027 while full sleep relieves 0.75 → sp never reached 0.55; the sleep homeostat was inert by arithmetic.

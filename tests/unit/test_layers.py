@@ -332,6 +332,47 @@ def test_medium_writes_F_valence_gains_sleep_pressure_pe(genome):
     assert action.action_type == Action.WAIT
 
 
+def test_medium_applies_action_effect(genome):
+    """Эфферентное замыкание (§8.3): исполненный SELF_PROBE реально снижает
+    sigma_self в ЗАПИСАННОМ h, а не только в predicted_next.
+
+    Раньше эффект действия уходил лишь в metadata.predicted_next, и реальное h
+    не менялось — группа C застывала на дефолтах (открытая эфферентная дуга).
+    """
+    store = _MockStore()
+    controller = _MockController(action=Action.SELF_PROBE, f_t=0.7)
+    medium = _make_medium(genome, controller, store)
+
+    h_in = StateVector(sigma_self=0.50, sigma_meta=0.60)
+    medium.tick(h_in, tick=0)
+
+    written = store.writes[-1]
+    # SELF_PROBE в HeuristicTransition: sigma_self −0.05, sigma_meta −0.03.
+    assert written["h"].sigma_self == pytest.approx(0.45)
+    assert written["h"].sigma_meta == pytest.approx(0.57)
+    # Это именно РЕАЛЬНОЕ состояние, а не только предсказание.
+    assert written["h"].sigma_self < h_in.sigma_self
+    assert written["metadata"]["predicted_next"]["sigma_self"] == pytest.approx(0.45)
+
+
+def test_medium_efferent_does_not_touch_separation(genome):
+    """Эфферентное замыкание переносит sigma, но НЕ трогает coreg_separation.
+
+    Сепарацию чинит coreg.update (время) и notify_contact (реальный контакт),
+    а не «вопрос» QUERY_USER: иначе дистресс-починка была бы невозможна.
+    """
+    store = _MockStore()
+    controller = _MockController(action=Action.QUERY_USER, f_t=0.7)
+    medium = _make_medium(genome, controller, store)
+
+    h_in = StateVector(sigma_user=0.90, coreg_separation=0.60)
+    medium.tick(h_in, tick=0)
+
+    written = store.writes[-1]["h"]
+    assert written.sigma_user < 0.90  # sigma_user снижена действием (дуга замкнута)
+    assert written.coreg_separation == pytest.approx(0.60)  # сепарация не обнулена
+
+
 def test_medium_writes_action_metadata(genome):
     """medium.tick пишет в metadata действие, провенанс и predicted_next.
 
