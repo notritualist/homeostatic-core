@@ -49,8 +49,8 @@ so a legitimate channel asymmetry never forces PROTECTION through chi
 (chi_contradictions stays 0.0 until the contradiction_tracker, phase 3).
 """
 
-__version__ = "1.6.0"
-__description__ = "Medium layer: consolidation tick, efferent closure, band-entry valence, sleep gating, state append, outcome provenance, PE channel divergence in metadata, restart restore"
+__version__ = "1.7.0"
+__description__ = "Medium layer: consolidation tick, efferent closure, band-entry valence, sleep gating, state append, outcome provenance, PE channel divergence in metadata, restart restore, per-variable support on predicted_next"
 
 import logging
 from dataclasses import replace
@@ -325,8 +325,16 @@ class MediumLayer:
         #    щита) — общий HeuristicTransition контроллера (принцип #29), тот же
         #    вход h и F_t, что в G(a). predicted_next относится к исполняемому
         #    действию, а не к заблокированному щитом.
+        #    Пер-переменный support (§8.6) берём у coreg контроллера; у моков
+        #    свойства нет — тогда predict сам откатится на агрегат h.
+        coreg = getattr(self._controller, "coreg", None)
+        support = (
+            coreg.regulatory_support
+            if coreg is not None and hasattr(coreg, "regulatory_support")
+            else None
+        )
         h_pred = self._controller.heuristic.predict(
-            h, action.action_type, self._genome, F=f_t
+            h, action.action_type, self._genome, F=f_t, support=support
         )
 
         # 7b) ЭФФЕРЕНТНОЕ ЗАМЫКАНИЕ (§8.3). Раньше эффект действия уходил только

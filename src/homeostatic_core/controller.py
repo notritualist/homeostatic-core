@@ -27,8 +27,8 @@ supplied outcomes (principle #22): compute_prediction_errors never derives them
 from h_t.
 """
 
-__version__ = "1.4.0"
-__description__ = "Precision-weighted argmin over expected free energy with PE-aware action preference, trust-scaled w_source, tau_confidence and restart restore"
+__version__ = "1.5.0"
+__description__ = "Precision-weighted argmin over expected free energy with PE-aware action preference, trust-scaled w_source, tau_confidence, per-variable support wiring and restart restore"
 
 from collections import deque
 import logging
@@ -380,9 +380,11 @@ class RuleController:
                    − λ_a·g6·sep·𝟙[a=QUERY_USER]
                    − λ_pe·PE_world·𝟙[a∈{CALL_MODEL, CALL_INTERNET}]
 
-        где ``h_next = heuristic.predict(h, a, genome, F=F_cur)`` (F передаётся,
-        чтобы высокий F корректно масштабировал накопление sleep_pressure под
-        WAIT), ``ΔΣ`` — снижение суммарной эпистемической неопределённости
+        где ``h_next = heuristic.predict(h, a, genome, F=F_cur, support=...)``
+        (F передаётся, чтобы высокий F корректно масштабировал накопление
+        sleep_pressure под WAIT; support — пер-переменный regulatory_support §8.6,
+        масштабирующий эффекты зондов на sigma_self/sigma_world),
+        ``ΔΣ`` — снижение суммарной эпистемической неопределённости
         ``sigma_self + sigma_user + sigma_world``. Последний член — расширение
         0.9b: высокий PE_world при низком PE_user → бонус за действия,
         проверяющие мир, вместо повторного вопроса пользователю.
@@ -390,7 +392,13 @@ class RuleController:
         # Текущая F нужна и для ΔΣ-оценки, и как F-параметр predict (WAIT).
         # Передаём trust: эпистемические поля взвешиваются по источнику (§8.1).
         F_cur = self.compute_F(h, gains, self._trust)
-        h_next = self._heuristic.predict(h, action, self._genome, F=F_cur)
+        # Пер-переменный support (§8.6): predict масштабирует эффекты
+        # self_probe/safe_probe (sigma_self) и call_model/call_internet
+        # (sigma_world) на regulatory_support(variable), симметрично query_user.
+        support = self._coreg.regulatory_support if self._coreg is not None else None
+        h_next = self._heuristic.predict(
+            h, action, self._genome, F=F_cur, support=support
+        )
 
         sigma_before = h.sigma_self + h.sigma_user + h.sigma_world
         sigma_after = h_next.sigma_self + h_next.sigma_user + h_next.sigma_world

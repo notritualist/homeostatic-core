@@ -18,16 +18,29 @@ energy F used to scale sleep_pressure accumulation under WAIT is a caller
 parameter (default 0.0, the conservative minimum); the rule controller (0.9b)
 computes F itself and passes it in, while the heuristic never computes F.
 
+Internalization support (§8.6). The epistemic effect of the four "probing" action
+groups is scaled by regulatory support, symmetrically to QUERY_USER: SELF_PROBE and
+SAFE_PROBE reduce sigma_self by support(sigma_self); CALL_MODEL and CALL_INTERNET
+reduce sigma_world by support(sigma_world); QUERY_USER reduces sigma_user by
+support(sigma_user). support falls from initial_support to target_support as the
+internalization index I grows, so the effect of an action shrinks with experience:
+as an epistemic channel is internalized the agent relies on outside support less.
+The caller may pass a per-variable support() callable (the live loop passes
+CoregulationManager.regulatory_support, which uses the per-variable I). When it is
+omitted (tests / backward compatibility) the heuristic falls back to the inline
+formula over the aggregate h.coreg_internalization. sigma_meta has no internalization
+variable in the genome, so the SELF_PROBE sigma_meta effect stays fixed.
+
 NOTE: on phase 0.9a this module contains only HeuristicTransition. The trainable
 Predictor (P(h'|h,a)) is added in phase 0.1 and will blend with this heuristic.
 """
 
-__version__ = "1.0.0"
-__description__ = "Stateless heuristic transition over the six active actions"
+__version__ = "1.1.0"
+__description__ = "Stateless heuristic transition with per-variable internalization support scaling"
 
 import logging
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable, Optional
 
 from homeostatic_core.types import Action, StateVector
 
@@ -44,6 +57,24 @@ logger = logging.getLogger(__name__)
 _COST_WAIT = 0.001
 _COST_MODEL = 0.05
 _COST_INTERNET = 0.02
+
+
+def _inline_support(
+    genome: "GenomeRegistry", variable: str, internalization: float
+) -> float:
+    """§8.6 support, посчитанный инлайн по агрегатному индексу интернализации.
+
+    ``support = initial_support + (target_support − initial_support)·I``. Это
+    резервный путь (fallback), когда predict() не получил пер-переменную функцию
+    support, например в юнит-тестах. Живой цикл передаёт
+    ``CoregulationManager.regulatory_support`` с ПЕР-переменным ``_I[variable]``;
+    здесь же в качестве ``I`` берётся агрегат ``h.coreg_internalization`` (среднее
+    трёх индексов), чтобы совпадать с прежним поведением QUERY_USER.
+    """
+    params = genome.get_internalization(variable)
+    initial = float(params["initial_support"])
+    target = float(params["target_support"])
+    return initial + (target - initial) * float(internalization)
 
 
 class HeuristicTransition:
@@ -65,6 +96,7 @@ class HeuristicTransition:
         action: Action,
         genome: "GenomeRegistry",
         F: float = 0.0,
+        support: Optional[Callable[[str], float]] = None,
     ) -> StateVector:
         """Предсказывает состояние после действия ``action``.
 
@@ -72,14 +104,26 @@ class HeuristicTransition:
         - ``h`` — текущее состояние h_t;
         - ``action`` — одно из шести активных действий Action;
         - ``genome`` — read-only геном (нужен для kappa_accum/f_saturation и
-          параметров интернализации sigma_user);
+          параметров интернализации sigma_user/self/world);
         - ``F`` — свободная энергия текущего тика (по умолчанию 0.0). Входит
           ТОЛЬКО в ветку WAIT и масштабирует накопление давления сна через
           ``min(F, f_saturation)``. Эвристика F не вычисляет — это работа
           контроллера (0.9b), который передаст реальное значение.
+        - ``support`` — функция ``variable -> support`` (§8.6). Живой цикл
+          передаёт ``CoregulationManager.regulatory_support`` (пер-переменный I).
+          Если ``None`` — берётся инлайн-формула по агрегату
+          ``h.coreg_internalization`` (обратная совместимость и тесты).
         """
         # Копия состояния: predict не имеет права мутировать вход h.
         result = replace(h)
+
+        # Функция поддержки §8.6. Живой цикл передаёт пер-переменный
+        # regulatory_support; без неё — инлайн по агрегату интернализации
+        # (прежнее поведение QUERY_USER, обратная совместимость и тесты).
+        if support is None:
+            support = lambda variable: _inline_support(
+                genome, variable, h.coreg_internalization
+            )
 
         if action == Action.WAIT:
             # Давление сна растёт от текущей нагрузки F: min(F, f_sat) не даёт
@@ -93,28 +137,30 @@ class HeuristicTransition:
             # Вопрос ко-регулятору снижает неопределённость о пользователе.
             # Поддержка (support) падает с ростом интернализации (§8.6):
             # чем автономнее система, тем меньше она «уточняет» у caregiver.
-            params = genome.get_internalization("sigma_user")
-            initial = float(params["initial_support"])
-            target = float(params["target_support"])
-            support = initial + (target - initial) * h.coreg_internalization
-            result.sigma_user -= 0.15 * support
+            result.sigma_user -= 0.15 * support("sigma_user")
             # Контакт «лечит» сепарацию: после вопроса caregiver рядом.
             result.coreg_separation = 0.0
         elif action == Action.SELF_PROBE:
             # Проба себя: чуть снижает неопределённость о своих возможностях
-            # и о собственной модели.
-            result.sigma_self -= 0.05
+            # и о собственной модели. Эффект на sigma_self масштабируется
+            # support(sigma_self): с ростом интернализации «спрашивать себя»
+            # нужно меньше. sigma_meta переменной интернализации не имеет —
+            # его эффект остаётся фиксированным.
+            result.sigma_self -= 0.05 * support("sigma_self")
             result.sigma_meta -= 0.03
         elif action == Action.SAFE_PROBE:
-            # Безопасная проба действует слабее самопроверки и только на sigma_self.
-            result.sigma_self -= 0.02
+            # Безопасная проба действует слабее самопроверки и только на sigma_self;
+            # эффект также масштабируется support(sigma_self).
+            result.sigma_self -= 0.02 * support("sigma_self")
         elif action == Action.CALL_MODEL:
             # Обращение к модели уточняет модель мира, но стоит бюджета.
-            result.sigma_world -= 0.10
+            # Эффект масштабируется support(sigma_world) (§8.6).
+            result.sigma_world -= 0.10 * support("sigma_world")
             result.budget_margin -= _COST_MODEL
         elif action == Action.CALL_INTERNET:
-            # Обращение в сеть уточняет мир чуть сильнее модели и дешевле её.
-            result.sigma_world -= 0.12
+            # Обращение в сеть уточняет мир чуть сильнее модели и дешевле её;
+            # эффект масштабируется support(sigma_world) (§8.6).
+            result.sigma_world -= 0.12 * support("sigma_world")
             result.budget_margin -= _COST_INTERNET
         elif action == Action.REFUSE:
             # REFUSE — зарезервированное действие щита, эвристика его не предсказывает.

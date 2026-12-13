@@ -227,7 +227,11 @@ class _NullCoreg:
         raise AssertionError("repair_action must not be called with co-regulation off")
 
     def regulatory_support(self, variable: str) -> float:
-        return 0.0
+        # «Ко-регуляция off» выключает сепарацию/repair/рост интернализации, но
+        # эффект действий остаётся в номинальном масштабе (support=1.0), как было
+        # до подключения support к зондам. Иначе self_probe/call_model стали бы
+        # нулевыми и контур застрял бы в вечном EXPLORATION.
+        return 1.0
 
     def advance_internalization(
         self, variable: str, self_success_rate: float, tick: int

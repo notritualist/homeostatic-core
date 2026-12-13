@@ -76,7 +76,7 @@ def _make_controller(genome, coreg=None, trust=None, heuristic=None) -> RuleCont
         genome=genome,
         gains=GainSystem(genome),
         modes=ModeSystem(genome),
-        coreg=coreg if coreg is not None else CoregulationManager(),
+        coreg=coreg if coreg is not None else CoregulationManager(genome=genome),
         trust=trust if trust is not None else TrustScorer(genome),
         heuristic=heuristic if heuristic is not None else HeuristicTransition(),
     )
@@ -154,7 +154,7 @@ def test_choose_contact_repair_on_separation(genome):
 
 def test_choose_repair_override(genome):
     """Реально отделённый caregiver → repair-override (source == "coregulation")."""
-    coreg = CoregulationManager()
+    coreg = CoregulationManager(genome=genome)
     coreg.register_caregiver("cg1")
     coreg.update(StateVector(), now_ts=0.0)
     coreg.update(StateVector(), now_ts=200.0)  # separation → 1.0 > 0.50

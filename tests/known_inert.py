@@ -60,25 +60,10 @@ KNOWN_INERT: dict[str, tuple[str, str]] = {
         "A",
         "user calibration channel is not consumed by the loop (only world feeds kappa)",
     ),
-    # CoregulationManager.regulatory_support() is not called from the live loop; the
-    # query_user heuristic uses support ONLY for sigma_user. So sigma_self/sigma_world
-    # support parameters only shape an unwired read-out.
-    "ontogeny.internalization.sigma_self.initial_support": (
-        "A",
-        "regulatory_support() is not wired; support is used only for sigma_user",
-    ),
-    "ontogeny.internalization.sigma_self.target_support": (
-        "A",
-        "regulatory_support() is not wired; support is used only for sigma_user",
-    ),
-    "ontogeny.internalization.sigma_world.initial_support": (
-        "A",
-        "regulatory_support() is not wired; support is used only for sigma_user",
-    ),
-    "ontogeny.internalization.sigma_world.target_support": (
-        "A",
-        "regulatory_support() is not wired; support is used only for sigma_user",
-    ),
+    # NOTE: sigma_self/sigma_world {initial,target}_support are no longer inert.
+    # HeuristicTransition.predict now scales SELF_PROBE/SAFE_PROBE (sigma_self) and
+    # CALL_MODEL/CALL_INTERNET (sigma_world) by CoregulationManager.regulatory_support,
+    # symmetrically to QUERY_USER (sigma_user). They were removed from this registry.
     # --- Class B: scenario gap (NOT a wiring defect) — deterministic exercise
     #     is fragile: the query_user affiliation bonus is masked by repair override /
     #     tiebreaker; and sp_delta at the 500-tick interval lands far from the

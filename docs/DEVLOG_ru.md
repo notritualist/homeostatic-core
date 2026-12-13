@@ -1,5 +1,14 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — Онтогенез: пер-переменный support в зондах (треть автономии)
+
+- **проблема:** `sigma_self/world.{initial,target}_support` были инертны: support масштабировал только QUERY_USER, а SELF_PROBE/SAFE_PROBE/CALL_MODEL/CALL_INTERNET снижали `sigma_*` на фиксированные величины без множителя support. При этом `_I` рос для всех трёх — автономия нарастала только в «спрашивать пользователя».
+- **`predictor.py` (1.1.0):** `predict(..., support: Callable[[str], float] | None)`. SELF_PROBE/SAFE_PROBE масштабируют sigma_self на `support("sigma_self")`, CALL_MODEL/CALL_INTERNET — sigma_world на `support("sigma_world")`, симметрично QUERY_USER. Fallback (`support=None`) — инлайн по агрегату `h.coreg_internalization` (модульный `_inline_support`).
+- **`controller.py` (1.5.0):** `expected_free_energy` передаёт `support=self._coreg.regulatory_support` (пер-переменный `_I[variable]`, §8.6). **`medium_layer.py` (1.7.0):** то же для `predicted_next`/эфферентного замыкания.
+- **`harness.py`:** `_NullCoreg.regulatory_support → 1.0` (A6 не обнуляет эффекты действий). **`known_inert.py`:** удалены 4 записи `sigma_self/world.{initial,target}_support`.
+- **проверка:** `pytest tests/` → **369 passed, 7 xfailed**; `-k support` → 6 passed; ablations → 7 passed. Живой замер: I=0 → эффекты 0.040/0.085, I=1 → 0.015/0.025 (эффект зонда падает с ростом интернализации).
+
+
 ## 2026-12-13 — P1: страж действенности параметров генома
 
 - **проблема:** `test_genome_params_consumed` проверяет лишь присутствие строкового литерала; `b2` читается, но умножается на `r_policy=0.0` → эффекта нет, тест зелёный (ложное «потребление»).

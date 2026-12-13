@@ -1,5 +1,14 @@
 # Development Log (Summary)
 
+## 2026-12-13 — Ontogeny: per-variable support in probe actions (a third of ontogeny)
+
+- **problem:** `sigma_self/world.{initial,target}_support` were inert: support scaled only QUERY_USER, while SELF_PROBE/SAFE_PROBE/CALL_MODEL/CALL_INTERNET reduced `sigma_*` by FIXED amounts with no support multiplier. `_I` meanwhile grew for all three variables via `advance_internalization`, so autonomy rose only in "ask the user" — "probe self" and "check world" never became autonomous (effect did not shrink with experience). `regulatory_support(variable)` (per-variable `_I`) was never called from the live loop.
+- **`predictor.py` (1.1.0):** `predict(..., support: Callable[[str], float] | None)`. SELF_PROBE/SAFE_PROBE scale sigma_self by `support("sigma_self")`, CALL_MODEL/CALL_INTERNET scale sigma_world by `support("sigma_world")`, symmetrically to QUERY_USER. Fallback (`support=None`) is the inline formula over the aggregate `h.coreg_internalization` (module `_inline_support`). `sigma_meta` stays fixed (no internalization variable in the genome).
+- **`controller.py` (1.5.0):** `expected_free_energy` passes `support=self._coreg.regulatory_support` (per-variable `_I[variable]`, §8.6). **`medium_layer.py` (1.7.0):** same for `predicted_next` / efferent closure.
+- **`harness.py`:** `_NullCoreg.regulatory_support → 1.0` (A6 co-reg-off keeps nominal probe effects). **`known_inert.py`:** removed 4 entries `sigma_self/world.{initial,target}_support`.
+- **checks:** `pytest tests/` → **369 passed, 7 xfailed**; `-k support` → 6 passed (the 4 previously-inert params are now effective); ablations → 7 passed. Live: I=0 → effects 0.040/0.085, I=1 → 0.015/0.025 (probe effect shrinks with internalization).
+
+
 ## 2026-12-13 — P1: genome parameter efficacy guard
 
 - **problem:** `test_genome_params_consumed` only checks that a string literal is present; `b2` is read but multiplied by `r_policy=0.0` → no effect, test still green (false "consumed").

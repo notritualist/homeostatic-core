@@ -363,12 +363,13 @@ def test_medium_applies_action_effect(genome):
     medium.tick(h_in, tick=0)
 
     written = store.writes[-1]
-    # SELF_PROBE в HeuristicTransition: sigma_self −0.05, sigma_meta −0.03.
-    assert written["h"].sigma_self == pytest.approx(0.45)
+    # SELF_PROBE: sigma_self −0.05·support(sigma_self); при I=0 support=0.80 → −0.04.
+    # sigma_meta −0.03 (support не применяется: у sigma_meta нет переменной I).
+    assert written["h"].sigma_self == pytest.approx(0.46)
     assert written["h"].sigma_meta == pytest.approx(0.57)
     # Это именно РЕАЛЬНОЕ состояние, а не только предсказание.
     assert written["h"].sigma_self < h_in.sigma_self
-    assert written["metadata"]["predicted_next"]["sigma_self"] == pytest.approx(0.45)
+    assert written["metadata"]["predicted_next"]["sigma_self"] == pytest.approx(0.46)
 
 
 def test_medium_efferent_does_not_touch_separation(genome):
@@ -392,13 +393,13 @@ def test_medium_efferent_does_not_touch_separation(genome):
 def test_medium_band_entry_bonus_fires_on_sigma_into_band(genome):
     """§5: вход переменной (sigma_self) в полосу даёт +0.2 → valence POSITIVE.
 
-    Прошлая запись держит sigma_self=0.54 (вне полосы, max 0.50). SELF_PROBE
+    Прошлая запись держит sigma_self=0.53 (вне полосы, max 0.50). SELF_PROBE
     снижает её до 0.49 (в полосе) → band_entry → бонус +0.2, хотя ΔF=ΔM=0.
     Без фикса band_entry=False и валентность осталась бы NEUTRAL.
     """
     store = _MockStore()
     prev_h = StateVector(
-        sigma_self=0.54, sigma_user=0.9, sigma_world=0.7, sigma_meta=1.0
+        sigma_self=0.53, sigma_user=0.9, sigma_world=0.7, sigma_meta=1.0
     )
     store.write(
         0, prev_h, GainVector(), 0.7, Valence(0.0, ValenceLabel.NEUTRAL),
@@ -410,7 +411,8 @@ def test_medium_band_entry_bonus_fires_on_sigma_into_band(genome):
     medium.tick(prev_h, tick=1)
 
     written = store.writes[-1]
-    # Эфферентное замыкание: 0.54 − 0.05 = 0.49 → переменная вошла в полосу.
+    # Эфферентное замыкание: 0.53 − 0.05·support(sigma_self)=0.53−0.04=0.49 →
+    # переменная вошла в полосу [.., 0.50].
     assert written["h"].sigma_self == pytest.approx(0.49)
     assert written["valence"].label == ValenceLabel.POSITIVE
     assert written["valence"].scalar == pytest.approx(0.2, abs=1e-6)
