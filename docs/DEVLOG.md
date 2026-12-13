@@ -1,5 +1,23 @@
 # Development Log (Summary)
 
+## 2026-12-13 — Phase 0, Stage 0.10b "Layers + Coordinator"
+
+- `layers/` (new package; store types imported only under TYPE_CHECKING, so no psycopg at import):
+  - `fast_layer.py`: `FastLayer(interoception, shield, genome, gains)`, `tick(h, tick) -> (StateVector, ShieldResult)`. Only `interoception.apply` + `shield.check(h2, WAIT, g)`; does NOT write to the store (avoids a 200 ms flood and keeps the §5 replay window meaningful).
+  - `medium_layer.py`: `MediumLayer(controller, valence, shield, endogenous, state_store, genome)`, `tick(h, tick, phase) -> CoreAction`. Cycle controller.tick → valence §5 → shield → sp accumulation §8.8 (n_replayed=0) → `write(F_t/valence/gains/sp/mode/PE)`. PE defaults to (0,0), never None; external outcomes only via `record_prediction_errors` (pe_world → trust.get("model")).
+  - `slow_layer.py`: `SlowLayer(endogenous, genome, state_store)`, `tick(mode, tick) -> SleepReport`. sleep_cycle + relief `update_sleep_pressure(n_replayed=report.replayed>0)`; fills sleep_pressure_before/after.
+  - `coordinator.py`: `LayerCoordinator(fast, medium, slow, store, genome, gains, modes)`. `fast_interval_ms(mode)=get_fast_interval(base, multiplier)`; `start()` three daemon threads, `stop()` Event+join(1.0). The fast thread keeps a fresh h in a slot, medium reads it, slow reads mode from the store.
+- Layers communicate only through the store; the AST test `test_no_direct_calls_between_layers` forbids imports between layers.
+- Tests (DB-free, mocked StateStore): `tests/unit/test_layers.py` — 11 tests.
+- Checks: `pytest tests/unit/test_layers.py -q` → 11 passed; `pytest tests/ -q` → 227 passed.
+
+## 2026-12-13 — Phase 0, Stage 0.10a «Endogenous»
+
+- `endogenous.py`: `EndogenousActivity(genome, state_store, training_log=None, predictor=None, self_model=None)` — endogenous activity (§7, §8.8). The unified formula `update_sleep_pressure(sp, F_t, S_t, n_replayed)` is defined as `clip(sp + kappa_accum·(1+min(F,f_saturation)+S) − kappa_relief_per_episode·n, 0, 1)`. `sleep_cycle(mode=STABILITY)`: PROTECTION leads to `_micro_sleep` (replay + consolidate + prune, excluding twitches); otherwise, it triggers `_full_sleep` (replay → twitches → consolidate → prune → recalibrate). `_replay(batch)` reads a window from `state_store.history(1000)`, sorts the entries based on `|v|·0.5^(age/1000)·(1+0)` (where S=0 and half_life=1000), and selects the top-`batch` items; it returns a list, and the calling functions record `replayed=len(...)`. `_twitches(g7=0.1)` is calculated as `max(1, floor(twitch_base·g7))`. `_prune`, `_consolidate`, and `_recalibrate` are currently placeholders (returning 0 or 0.0) in version 0.10a.
+- The primary risk lies in the arithmetic from §8.8: specifically, the mandatory `min(F, f_saturation)` term and the parameter `kappa_relief_per_episode=0.0075` (note: not 0.00075). The test `test_sleep_pressure_bounded_in_protection` (covering 4×500 ticks plus a "micro-relief" phase) is designed to catch potential typos—for instance, if the value were 0.00075 instead of 0.0075, the sleep pressure (`sp`) would drift toward 1.0. - `training_log.py` does not exist (only `state_store` is present), so `_replay` operates via `history()`; `StateStore.by_priority()` has not been implemented. `StateRecord` lacks `replay_priority`/surprise — therefore, priority is calculated on the fly, with `S=0.0`.
+- Tests (no database): `tests/unit/test_endogenous.py` — 11 tests (using a mocked `state_store` with `history(limit)`).
+- Test execution: `pytest tests/unit/test_endogenous.py -q` → `11 passed`; `pytest tests/ -q` → `216 passed`.
+
 ## 2026-12-13 — Phase 0, Stage 0.9b "RuleController + Calibration"
 
 - `controller.py`: `RuleController(genome, gains, modes, coreg, trust, heuristic)` — `compute_F(h, gains)` (§8.1: 13 intero fields one-sided `4·max(0,h−0.5)²` under `tier0_intero`, plus band errors under their group weights; `coreg_internalization` and derived fields are excluded; `w_source=1.0` assumption until 0.10b). `expected_free_energy(h, a, gains)` = §8.2 with `predict(..., F=F_cur)` (so WAIT is penalised under high F) and a new `λ_pe·PE_world` bonus for `call_model`/`call_internet`. `choose` iterates `allowed_actions ∩ ACTIVE_ACTIONS` (never REFUSE), applies a repair-override on `coreg.needs_repair`, ε-greedy `ε=g7`, else argmin G. `compute_prediction_errors(h, predicted, actual_user, actual_world)` only reads external outcomes (principle #22). `tick` → `(CoreAction, GainVector, Mode, F)` with `F_hat≈previous F`.

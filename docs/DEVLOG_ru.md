@@ -1,5 +1,16 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — Фаза 0, этап 0.10b «Слои и координатор»
+
+- `layers/` (новый пакет; импорт store только под TYPE_CHECKING, без psycopg на импорте):
+  - `fast_layer.py`: `FastLayer(interoception, shield, genome, gains)`, `tick(h, tick) -> (StateVector, ShieldResult)`. Только `interoception.apply` + `shield.check(h2, WAIT, g)`; в store НЕ пишет (иначе flood 200 мс и порча окна replay §5).
+  - `medium_layer.py`: `MediumLayer(controller, valence, shield, endogenous, state_store, genome)`, `tick(h, tick, phase) -> CoreAction`. Цикл controller.tick → valence §5 → shield → накопление sp §8.8 (n_replayed=0) → `write(F_t/valence/gains/sp/mode/PE)`. PE по умолчанию (0,0), никогда None; внешние — через `record_prediction_errors` (pe_world → trust.get("model")).
+  - `slow_layer.py`: `SlowLayer(endogenous, genome, state_store)`, `tick(mode, tick) -> SleepReport`. sleep_cycle + разгрузка `update_sleep_pressure(n_replayed=report.replayed>0)`; заполняет sleep_pressure_before/after.
+  - `coordinator.py`: `LayerCoordinator(fast, medium, slow, store, genome, gains, modes)`. `fast_interval_ms(mode)=get_fast_interval(base, multiplier)`; `start()` 3 daemon-потока, `stop()` Event+join(1.0). fast-поток держит свежий h в слоте, medium читает слот, slow читает mode из store.
+- Общение слоёв только через state_store; AST-тест `test_no_direct_calls_between_layers` запрещает импорты между слоями.
+- Тесты (без БД, мок StateStore): `tests/unit/test_layers.py` — 11 тестов.
+- Проверки: `pytest tests/unit/test_layers.py -q` → 11 passed; `pytest tests/ -q` → 227 passed.
+
 ## 2026-12-13 — Фаза 0, этап 0.10a «Endogenous»
 
 - `endogenous.py`: `EndogenousActivity(genome, state_store, training_log=None, predictor=None, self_model=None)` — эндогенная активность (§7, §8.8). Единая формула `update_sleep_pressure(sp, F_t, S_t, n_replayed)` = `clip(sp + kappa_accum·(1+min(F,f_saturation)+S) − kappa_relief_per_episode·n, 0, 1)`. `sleep_cycle(mode=STABILITY)`: PROTECTION → `_micro_sleep` (replay+consolidate+prune, без twitches), иначе `_full_sleep` (replay→twitches→consolidate→prune→recalibrate). `_replay(batch)` читает окно `state_store.history(1000)`, сортирует по `|v|·0.5^(age/1000)·(1+0)` (S=0, half_life=1000) и отрезает топ-batch; возвращает список, вызывающие пишут `replayed=len(...)`. `_twitches(g7=0.1) = max(1, floor(twitch_base·g7))`. `_prune`/`_consolidate` → 0, `_recalibrate` → 0.0 — заглушки 0.10a.

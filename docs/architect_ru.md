@@ -1,6 +1,6 @@
 # Архитектура homeostatic-core
 
-Текущее состояние: Фаза 0, этап 0.10a завершён — эндогенная активность: EndogenousActivity (единая формула sleep_pressure §8.8 с насыщением min(F,f_saturation) и разгрузкой kappa_relief_per_episode·n; micro-sleep в PROTECTION без twitches; full-sleep replay→twitches→consolidate→prune→recalibrate; replay по приоритету §5 с сортировкой окна history(); twitches = max(1, floor(twitch_base·g7))). prune/consolidate/recalibrate — явные заглушки 0 на 0.10a (БД/модели появятся в 0.10c+/Фазе 1/3). 11 новых тестов (216 всего). Пакет 0.1.0. Этап 0.10b (слои и координатор) впереди.
+Текущее состояние: Фаза 0, этап 0.10b завершён — слои и координатор. FastLayer (только intero_* + viability_margin + щит; НЕ пишет в store, чтобы не заливать историю 200-мс записями и не портить окно replay §5). MediumLayer (полный цикл: controller.tick → valence → shield → накопление sleep_pressure §8.8 с n_replayed=0 → запись F_t/valence/gains/sp/mode/PE в state_store; читает последнюю запись для истории валентности; внешние PE — только через record_prediction_errors, дефолт (0,0), никогда None). SlowLayer (sleep_cycle + разгрузка sleep_pressure с n_replayed=report.replayed>0, заполняет sleep_pressure_before/after). LayerCoordinator (три daemon-потока fast/medium/slow через state_store; fast_interval_ms(mode)=база/множитель через GainSystem.get_fast_interval; stop() — Event + join(timeout=1.0)). Общение слоёв только через state_store (AST-тест запрещает импорты между слоями). 11 новых тестов (227 всего). Пакет 0.1.0. Этап 0.10c (фасад, демон, демо, ArtifactStore) впереди.
 
 homeostatic-core/
 ├── pyproject.toml                 # Метаданные пакета, setuptools src-layout, pytest
@@ -48,6 +48,12 @@ homeostatic-core/
 │       ├── controller.py          # Контроллер (0.9b): compute_F (§8.1), argmin G(a) с PE_world-бонусом (§8.2), раздельные PE, ε-greedy, tick()
 │       ├── calibration.py         # Калибровка (0.9b): два независимых EMA-канала PE_user/PE_world против внешнего референта
 │       ├── endogenous.py          # Эндогенная активность (0.10a): циклы сна, update_sleep_pressure (§8.8), replay по приоритету (§5), twitches (§4.3), заглушки prune/consolidate/recalibrate
+│       ├── layers/                # Слои тика (0.10b): разделение §0.6
+│       │   ├── __init__.py        # API слоёв: FastLayer, MediumLayer, SlowLayer, LayerCoordinator
+│       │   ├── fast_layer.py      # FastLayer (0.10b): intero_* + margin + щит, БЕЗ записи в store
+│       │   ├── medium_layer.py    # MediumLayer (0.10b): F/gains/valence/mode/sp(накопл.)/PE, read+write store
+│       │   ├── slow_layer.py      # SlowLayer (0.10b): sleep_cycle + разгрузка sp (n_replayed>0)
+│       │   └── coordinator.py     # LayerCoordinator (0.10b): 3 daemon-потока, fast_interval_ms(mode)
 │       ├── configs/
 │       │   ├── genome.yaml        # Геном ядра: Tier 0/1/2 + ontogeny (дословно §10.2)
 │       │   ├── interoception_config.yaml  # Датчики (0.6): servers, criticality, type_pattern, fallback
@@ -92,7 +98,8 @@ homeostatic-core/
 │       ├── test_trust_scorer.py         # 6 тестов: per-query-type, дискрет/непрерыв, клип
 │       ├── test_controller.py           # 15 тестов: F, argmin G(a), ε-greedy, раздельные PE, PE_world-бонус, порядок C(a), tick
 │       ├── test_calibration.py          # 9 тестов: два канала, сходимость, предсказательные цели, reset, внешний референт
-│       └── test_endogenous.py           # 11 тестов: sleep_pressure §8.8, micro/full, replay-порядок, twitches, SleepReport
+│       ├── test_endogenous.py           # 11 тестов: sleep_pressure §8.8, micro/full, replay-порядок, twitches, SleepReport
+│       └── test_layers.py               # 11 тестов (0.10b): fast/medium/slow split, store, AST-импорты, coordinator start/stop, внешние PE
 └── scripts/
     ├── check_substrate_availability.py  # Предполётный чек субстрата (0.6a; ручной, не pytest)
     └── monitor_interoception.py         # Живой монитор интероцепции (0.6b, реальное железо)

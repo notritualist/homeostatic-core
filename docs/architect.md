@@ -1,6 +1,6 @@
 # homeostatic-core architecture
 
-Current state: Phase 0, stage 0.10a complete — endogenous activity: EndogenousActivity (single §8.8 sleep_pressure formula with min(F,f_saturation) saturation and kappa_relief_per_episode·n relief; micro-sleep in PROTECTION without twitches; full sleep replay→twitches→consolidate→prune→recalibrate; replay ordered by §5 priority over the history() window; twitches = max(1, floor(twitch_base·g7))). prune/consolidate/recalibrate are explicit 0 stubs on 0.10a (DB/models arrive in 0.10c+/Phase 1/3). 11 new tests (216 total). Package version 0.1.0. Stage 0.10b (layers and coordinator) is next.
+Current state: Phase 0, stage 0.10b complete — layers and coordinator. FastLayer (intero_* + viability_margin + shield only; it does NOT write to the store, so the history is not flooded with 200 ms records and the §5 replay window stays meaningful). MediumLayer (full cycle: controller.tick → valence → shield → sleep_pressure accumulation §8.8 with n_replayed=0 → append F_t/valence/gains/sp/mode/PE to the store; reads the last record for valence history; external PE only via record_prediction_errors, default (0,0), never None). SlowLayer (sleep_cycle + sleep_pressure relief with n_replayed=report.replayed>0, fills sleep_pressure_before/after). LayerCoordinator (three daemon fast/medium/slow threads over the store; fast_interval_ms(mode)=base/multiplier via GainSystem.get_fast_interval; stop() = Event + join(timeout=1.0)). Layers communicate only through the store (AST test forbids imports between layers). 11 new tests (227 total). Package version 0.1.0. Stage 0.10c (facade, daemon, demo, ArtifactStore) is next.
 
 homeostatic-core/
 ├── pyproject.toml                 # Package metadata, setuptools src-layout, pytest
@@ -48,6 +48,12 @@ homeostatic-core/
 │       ├── controller.py          # RuleController (0.9b): compute_F (§8.1), argmin G(a) with PE_world bonus (§8.2), separate PE, ε-greedy, tick()
 │       ├── calibration.py         # CalibrationTracker (0.9b): independent PE_user/PE_world EMA channels against external referents
 │       ├── endogenous.py          # Endogenous activity (0.10a): sleep cycles, update_sleep_pressure (§8.8), replay by §5 priority, twitches (§4.3), prune/consolidate/recalibrate stubs
+│       ├── layers/                # Tick layers (0.10b): §0.6 split
+│       │   ├── __init__.py        # Layer API: FastLayer, MediumLayer, SlowLayer, LayerCoordinator
+│       │   ├── fast_layer.py      # FastLayer (0.10b): intero_* + margin + shield, NO store write
+│       │   ├── medium_layer.py    # MediumLayer (0.10b): F/gains/valence/mode/sp(accum)/PE, read+write store
+│       │   ├── slow_layer.py      # SlowLayer (0.10b): sleep_cycle + sp relief (n_replayed>0)
+│       │   └── coordinator.py     # LayerCoordinator (0.10b): 3 daemon threads, fast_interval_ms(mode)
 │       ├── configs/
 │       │   ├── genome.yaml        # Core genome: Tier 0/1/2 + ontogeny (verbatim §10.2)
 │       │   ├── interoception_config.yaml  # Sensors (0.6): servers, criticality, type_pattern, fallback
@@ -92,7 +98,8 @@ homeostatic-core/
 │       ├── test_trust_scorer.py         # 6 tests: per-query-type, discrete/continuous, clipping
 │       ├── test_controller.py           # 15 tests: F, argmin G(a), ε-greedy, separate PE, PE_world bonus, cost order, tick
 │       ├── test_calibration.py          # 9 tests: two channels, convergence, predictive goals, reset, external referent
-│       └── test_endogenous.py           # 11 tests: sleep_pressure §8.8, micro/full, replay order, twitches, SleepReport
+│       ├── test_endogenous.py           # 11 tests: sleep_pressure §8.8, micro/full, replay order, twitches, SleepReport
+│       └── test_layers.py               # 11 tests (0.10b): fast/medium/slow split, store, AST imports, coordinator start/stop, external PE
 └── scripts/
     ├── check_substrate_availability.py  # Substrate pre-flight check (0.6a; manual, not pytest)
     └── monitor_interoception.py         # Live interoception monitor (0.6b, real substrate)
