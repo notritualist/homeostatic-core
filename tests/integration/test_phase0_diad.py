@@ -374,6 +374,36 @@ def test_pe_user_pe_world_recorded(clean_state_versions: None) -> None:
 
 
 # ----------------------------------------------------------------------
+# 11b. StorageHealthDriver write_probe на живой БД (Tier-0 storage_integrity)
+# ----------------------------------------------------------------------
+def test_storage_risk_write_probe_live(db: CoreDBManager, clean_state_versions: None) -> None:
+    """write_probe реально читает hc_state_versions: непустая история → риск 0.0.
+
+    Проверяет настоящий SQL (не мок): драйвер делает COUNT/MAX(ts) и возвращает
+    0.0, когда append-only история непуста. Так Tier-0 инвариант
+    ``storage_integrity`` перестаёт быть инертным и проверяет идентичность.
+    """
+    from homeostatic_core.gains import GainVector
+    from homeostatic_core.interoception.drivers.storage_health import StorageHealthDriver
+    from homeostatic_core.types import PredictionError
+
+    store = StateStore(db, prod_mode=False)
+    store.write(
+        1,
+        StateVector(),
+        GainVector(),
+        0.0,
+        Valence(0.0, ValenceLabel.NEUTRAL),
+        Mode.STABILITY,
+        PredictionError(),
+        "medium",
+    )
+    reading = StorageHealthDriver(db=db).read({"key": "intero_storage_risk"})
+    assert reading.status == "ok"
+    assert reading.value == 0.0
+
+
+# ----------------------------------------------------------------------
 # 12. Предсказательные цели из генома отслеживаются (не все нули)
 # ----------------------------------------------------------------------
 def test_predictive_goals_tracked() -> None:

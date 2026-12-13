@@ -75,11 +75,12 @@ servers:
          endpoint: null, timeout_s: 5,
          safe_max: 0.1, danger_max: 1.0, criticality: diagnostic,
          aggregate: max, poll_ms: 10000}
-      # Риск целостности хранилища. На 0.6a — ЗАГЛУШКА (все проверки = 0.0, «здорово»).
-      # Реальные wal_lag/checksum_sample/write_probe — этап 0.10b (требуют БД).
-      # Не тянуть PostgreSQL в тесты 0.6b.
+      # Риск целостности хранилища (закрывает Tier-0 инвариант storage_integrity).
+      # Фаза 0: write_probe — read-probe append-only истории hc_state_versions
+      # (есть ли БД, читаема ли история, непуста ли). Без БД → missing → hold_last 0.0.
+      # Фаза 1+: wal_lag (репликация), checksum_sample (pageinspect). Драйвер сам
+      # решает, что проверять, поэтому поле `checks` больше не задаётся в конфиге.
       - {key: intero_storage_risk, driver: storage_health,
-         checks: [wal_lag, checksum_sample, write_probe],
          safe_max: 0.1, danger_max: 0.3, criticality: critical,
          aggregate: max, poll_ms: 300000}
       # «Давление перезапуска»: uptime / restart_interval_s. Это СЧЁТЧИК, не датчик.

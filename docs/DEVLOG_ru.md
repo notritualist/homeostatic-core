@@ -1,5 +1,14 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — Фикс: закрыты 4 дыры (band_entry, storage_risk, w_source/калибровка, g7 twitches)
+
+- **band_entry:** `medium_layer.py` (1.3.0) считает валентность ПОСЛЕ эфферентного замыкания; `_band_entry_occurred(prev_h, h_next)` → вход переменной в полосу даёт +0.2 (`band_entry_bonus` больше не мёртвый).
+- **storage_risk:** `storage_health.py` (2.0.0) — реальный write_probe (read-probe append-only истории `hc_state_versions`) при наличии `db`; без БД → missing → hold_last 0.0; ошибка → error/риск 1.0 (PROTECTION). Tier-0 `storage_integrity` больше не инертен. `wal_lag`/`checksum_sample` — Фаза 1+.
+- **w_source + калибровка:** `compute_F(h, gains, trust)` (controller 1.2.0) взвешивает эпистемические поля по каналу-источнику; `CalibrationTracker` подключён к фасаду (кормится из `observe()` только наблюдавшимся каналом); `kappa_calibration` остаётся 0.0 на Фазе 0 (внешний referent — Фаза 1).
+- **g7 в twitches:** `endogenous.py` (1.2.0) `_twitches(g7)` берёт живой `exploration_gain`; дубль `GainSystem.get_twitch_count` удалён (gains 1.1.0).
+- Спека/журналы: убрано ложное «0.10b», реальные отложения помечены «Фаза 1/1.3».
+- Проверки: `pytest tests/ -q` → **283 passed**.
+
 ## 2026-12-13 — Фикс: положительное подкрепление (avg_delta_plus из δ⁺)
 
 - **Проблема:** `RuleController.tick` жёстко передавал `avg_delta_plus=0.0, r_policy=0.0`, поэтому `ĝ² = 1 − 0.7·g5`: `action_precision` только падала от угрозы и не росла от успеха; `b1=1.20`, `b2=0.50` не потреблялись.

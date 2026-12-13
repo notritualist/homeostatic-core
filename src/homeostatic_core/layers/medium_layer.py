@@ -37,13 +37,14 @@ dedicated record_prediction_errors entry point; on phase 0.10b they default to
 (0.0, 0.0), never None.
 """
 
-__version__ = "1.2.0"
-__description__ = "Medium layer: consolidation tick, efferent closure, sleep gating, state append"
+__version__ = "1.3.0"
+__description__ = "Medium layer: consolidation tick, efferent closure, band-entry valence, sleep gating, state append"
 
 import logging
 from dataclasses import replace
 from typing import TYPE_CHECKING, Mapping, Optional
 
+from homeostatic_core.invariants import band_errors
 from homeostatic_core.types import (
     Action,
     CoreAction,
@@ -165,9 +166,9 @@ class MediumLayer:
         отражают предыдущую среднюю запись, поэтому слой продолжает с них.
 
         Порядок:
-        1. прочитать предыдущую запись журнала ради F_prev и margin_prev;
+        1. прочитать предыдущую запись журнала ради F_prev/margin_prev и prev_h;
         2. ``controller.tick(h)`` — режим, F_t, действие, шаг усилений (§8.1–§8.2);
-        3. валентность §5 (override −1 при нарушении Tier 0);
+        3. (валентность отложена до шага 7c — нужен h_next после замыкания);
         4. щит: при блокировке подставляем безопасное действие;
         5. накопление sleep_pressure §8.8 с n_replayed=0;
         6. gating сна §8.8: full — по sleep_pressure_trigger, micro — по
@@ -175,6 +176,10 @@ class MediumLayer:
            micro_sleep_force_delta); при срабатывании — разгрузка sp;
         7. предсказать h_next общего перехода контроллера для исполняемого
            действия (после щита) — то же значение, что участвовало в G(a);
+        7b. эфферентное замыкание §8.3: перенести sigma_* исполненного
+            действия в реальное h (нижний пол по полосам);
+        7c. валентность §5 на h_next: ΔF (f_prev→f_t), ΔM (margin) и бонус
+            band_entry (+0.2), если переменная вошла в полосу из-за действия;
         8. записать новую версию состояния (F_t/valence/gains/sp/mode/PE) с
            metadata (action/source/shield_blocked/was_explore/predicted_next +
            поля сна, если он произошёл).
@@ -184,23 +189,18 @@ class MediumLayer:
         if record is not None:
             f_prev = float(record.F_t)
             margin_prev = float(record.h.viability_margin)
+            prev_h: Optional[StateVector] = record.h
         else:
             f_prev = 0.0
             margin_prev = float(h.viability_margin)
+            prev_h = None
 
         # 2) Полный такт контроллера: режим, F_t, действие, шаг усилений.
         action, gains_next, mode, f_t = self._controller.tick(h)
 
-        # 3) Валентность. Нарушение Tier 0 (отдельная проверка) форсирует −1.
-        violations = self._genome.check_invariants(h)
-        valence = self._valence.compute(
-            f_prev,
-            f_t,
-            margin_prev,
-            float(h.viability_margin),
-            bool(violations),
-            False,  # band_entry: вход в полосу отдельно здесь не моделируем
-        )
+        # 3) Валентность считается ПОЗЖЕ — на шаге 7c, после эфферентного
+        #    замыкания: бонус за вход в полосу (§5) требует состояния ПОСЛЕ
+        #    действия (h_next), иначе переход sigma_* в полосу не виден.
 
         # 4) Жёсткий щит. Контроллер никогда не предлагает REFUSE, но щит может
         #    заблокировать действие по бюджету/угрозе — тогда берём его fallback.
@@ -287,6 +287,21 @@ class MediumLayer:
         # ε-исследование в STABILITY не уводило sigma в минус.
         h_next = self._floor_epistemic(h_next)
 
+        # 7c) Валентность (§5) — ПОСЛЕ эфферентного замыкания, чтобы band_entry
+        #     видел переход переменной в полосу, вызванный ИМЕННО исполненным
+        #     действием (sigma_* сдвигаются на шаге 7b). ΔF — между f_prev и f_t
+        #     (то же F, что пишется в журнал); ΔM — по margin. Нарушение Tier 0
+        #     (по текущему h) форсирует v_raw = −1 и гасит бонус.
+        violations = self._genome.check_invariants(h)
+        valence = self._valence.compute(
+            f_prev,
+            f_t,
+            margin_prev,
+            float(h_next.viability_margin),
+            bool(violations),
+            self._band_entry_occurred(prev_h, h_next),
+        )
+
         # 8) Метаданные записи: действие и его провенанс плюс предсказание.
         #    Благодаря им триплет (h_t, action, predicted_next, was_explore)
         #    восстанавливается из журнала версий V001 без training_log (V004):
@@ -356,6 +371,26 @@ class MediumLayer:
                 values[spec.name] = spec.min_val
         return StateVector(**values)
 
+    def _band_entry_occurred(
+        self, prev_h: Optional[StateVector], curr_h: StateVector
+    ) -> bool:
+        """True, если хоть одна переменная вошла в полосу на этом тике (§5).
+
+        Сравниваем ρ_i по всем сетпоинтам между прошлой записью (``prev_h``)
+        и состоянием ПОСЛЕ исполненного действия (``curr_h`` = ``h_next``):
+        поле, у которого ρ было >0, а стало 0, «вошло в полосу». Нет прошлой
+        записи (первый тик) — входа нет (False).
+        """
+        if prev_h is None:
+            return False
+        setpoints = self._genome.get_setpoints()
+        prev_errors = band_errors(prev_h, setpoints)
+        curr_errors = band_errors(curr_h, setpoints)
+        for name, prev_rho in prev_errors.items():
+            if prev_rho > 0.0 and curr_errors.get(name, 0.0) == 0.0:
+                return True
+        return False
+
     def _maybe_sleep(
         self,
         sp: float,
@@ -379,7 +414,10 @@ class MediumLayer:
             due = self._endogenous.full_sleep_due(sp)
         if not due:
             return None
-        return self._endogenous.sleep_cycle(mode)
+        # Живой g7 (§4.3): n_twitch = floor(twitch_base · g7), а не хардкод 0.1.
+        # Берём текущий вектор усилений контроллера (g7 = exploration_gain).
+        g7 = self._controller.gains.get_all().exploration_gain
+        return self._endogenous.sleep_cycle(mode, exploration_gain=g7)
 
 
 __all__ = ["MediumLayer"]

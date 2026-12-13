@@ -63,6 +63,23 @@ def _resolve_config_path(
     return str(default_path)
 
 
+def _build_interoception_drivers(db: Any) -> Any:
+    """Свежий набор драйверов; storage_health привязывается к БД, если она есть.
+
+    Без БД ``storage_health`` возвращает ``missing`` (менеджер → hold_last 0.0,
+    НЕ PROTECTION): «датчика нет» — не угроза. С БД — выполняет write_probe по
+    append-only истории (§9.4, Фаза 0), закрывая Tier-0 инвариант
+    ``storage_integrity``.
+    """
+    from .interoception.drivers import build_default_drivers
+    from .interoception.drivers.storage_health import StorageHealthDriver
+
+    drivers = build_default_drivers()
+    if db is not None:
+        drivers["storage_health"] = StorageHealthDriver(db=db)
+    return drivers
+
+
 @dataclass
 class _MemoryRecord:
     """Запись in-memory истории (аналог StateRecord без склада БД).
@@ -222,6 +239,7 @@ class HomeostaticCore:
         prod_mode: bool = True,
     ) -> None:
         # --- Ленивые импорты: `import homeostatic_core` остаётся лёгким. ---
+        from .calibration import CalibrationTracker
         from .controller import RuleController
         from .coregulation import CoregulationManager
         from .coregulation import DEFAULT_CONFIG_PATH as _COREG_DEFAULT
@@ -267,6 +285,7 @@ class HomeostaticCore:
         gains = GainSystem(genome)
         modes = ModeSystem(genome)
         trust = TrustScorer(genome)
+        calibration = CalibrationTracker(genome)
         coreg = CoregulationManager(
             _resolve_config_path(config_dir, "coregulation_config.yaml", _COREG_DEFAULT),
             genome=genome,
@@ -275,7 +294,8 @@ class HomeostaticCore:
 
         # --- 5. Интероцепция, щит, контроллер, эндогенная активность. ---
         interoception = InteroceptionManager(
-            _resolve_config_path(config_dir, "interoception_config.yaml", _INTERO_DEFAULT)
+            _resolve_config_path(config_dir, "interoception_config.yaml", _INTERO_DEFAULT),
+            drivers=_build_interoception_drivers(db),
         )
         shield = ViabilityShield(
             genome, interoception=interoception, heuristic=heuristic
@@ -306,6 +326,7 @@ class HomeostaticCore:
         self._gains = gains
         self._modes = modes
         self._trust = trust
+        self._calibration = calibration
         self._coreg = coreg
         self._valence = valence
         self._interoception = interoception
@@ -402,7 +423,9 @@ class HomeostaticCore:
             mode = self._modes.current()
 
         sp_before = float(h.sleep_pressure)
-        report = self._endogenous.sleep_cycle(mode)
+        # Живой g7 для числа twitches (§4.3): берём из последней записи/усилений.
+        g7 = float(gains.exploration_gain)
+        report = self._endogenous.sleep_cycle(mode, exploration_gain=g7)
         sp_after = self._endogenous.update_sleep_pressure(
             sp_before, f_t, 0.0, int(report.replayed)
         )
@@ -464,6 +487,18 @@ class HomeostaticCore:
     def get_prediction_errors(self) -> PredictionError:
         """Последние раздельные PE_user / PE_world (обновляются observe())."""
         return self._pe
+
+    def get_calibration_errors(self) -> dict[str, float]:
+        """Текущие EMA-ошибки калибровки по каналам PE_user / PE_world (§0.8).
+
+        Трекер (CalibrationTracker) обновляется из ``observe()`` внешними
+        ошибками. Это read-out для отчёта/лога; kappa_calibration на Фазе 0
+        остаётся в полосе (0.0), пока нет внешнего referent-а |conf−acc|.
+        """
+        return {
+            "pe_user": self._calibration.get_calibration_error_user(),
+            "pe_world": self._calibration.get_calibration_error_world(),
+        }
 
     # ------------------------------------------------------------------
     # Ко-регуляция: события каналов
@@ -540,6 +575,12 @@ class HomeostaticCore:
                 actual_user,
                 actual_world,
             )
+            # Калибровка §0.8: кормим трекер ТОЛЬКО наблюдавшимся каналом,
+            # чтобы PE_user и PE_world не смешивались (принцип #22 расщеплён).
+            if source == "user":
+                self._calibration.record_pe_user(self._pe.pe_user)
+            else:  # internet / model — канал мира
+                self._calibration.record_pe_world(self._pe.pe_world)
             self._last_prediction[source] = observed
         elif isinstance(observation, str):
             # Текст: trust/PE не обновляем — только сохраняем наблюдение.

@@ -7,7 +7,9 @@ GainSystem turns the current state h_t and the free-energy values (F_t, F_hat)
 into seven gain targets per §4.2, moves the stored g_t towards those targets
 with per-gain time constants tau, clips every gain to its genome bounds, and
 exposes the application points of §4.3 (observation weight, action threshold,
-learning rate, fast interval, dwell, epsilon, twitch count, trusted weight).
+learning rate, fast interval, dwell, epsilon, trusted weight). Twitch count is
+NOT duplicated here: the single §4.3 formula floor(base·g7) lives in
+endogenous._twitches, fed by the live g7 from this system.
 
 The seven gains are operational numbers, not emotions. Biological analogues
 appear only in Russian comments (name rule §0.4). The system is stateful: it
@@ -20,7 +22,7 @@ are computed here from h, F_t, F_hat and the genome. R_policy stays a 0.0 stub
 until the policy controller (Phase 1); avg_delta_plus is real (δ⁺ history).
 """
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 __description__ = "Seven-gain modulation system (targets, step, application points)"
 
 import logging
@@ -267,10 +269,6 @@ class GainSystem:
     def get_epsilon(self) -> float:
         """ε = g7 — доля случайного выбора (§4.3)."""
         return self._g.exploration_gain
-
-    def get_twitch_count(self, base: int) -> int:
-        """n_twitch = floor(base · g7) — число twitches на цикл сна (§4.3)."""
-        return int(base * self._g.exploration_gain)
 
     def get_trusted_weight_bonus(self) -> float:
         """w_trusted · (1 + g6) — бонус веса доверенного канала (§4.3)."""

@@ -417,6 +417,63 @@ def test_margin_zero_at_danger():
 # ---------------------------------------------------------------------------
 # Симулятор субстрата: 7 сценариев (параметризация)
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Storage-health драйвер: write_probe append-only истории (§9.4)
+# ---------------------------------------------------------------------------
+def test_storage_health_driver_missing_without_db():
+    """Без БД драйвер возвращает missing → менеджер даёт hold_last 0.0 (не danger)."""
+    from homeostatic_core.interoception.drivers.storage_health import StorageHealthDriver
+
+    driver = StorageHealthDriver()
+    reading = driver.read({"key": "intero_storage_risk"})
+    assert reading.status == "missing"
+    assert reading.value == 0.0
+
+
+def test_storage_health_driver_error_on_db_failure():
+    """Падение БД → status=error, риск 1.0 (PROTECTION), без исключения наружу."""
+
+    class _FailingDB:
+        def connect(self):
+            raise RuntimeError("db down")
+
+    from homeostatic_core.interoception.drivers.storage_health import StorageHealthDriver
+
+    driver = StorageHealthDriver(db=_FailingDB())
+    reading = driver.read({"key": "intero_storage_risk"})
+    assert reading.status == "error"
+    assert reading.value == 1.0
+
+
+def test_storage_health_driver_healthy_on_nonempty_db():
+    """Непустая история → status=ok, риск 0.0 (append-only история здорова)."""
+
+    class _Cursor:
+        def fetchone(self):
+            return (5, "2026-01-01T00:00:00")
+
+    class _Conn:
+        def execute(self, *_args, **_kwargs):
+            return _Cursor()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+    class _DB:
+        def connect(self):
+            return _Conn()
+
+    from homeostatic_core.interoception.drivers.storage_health import StorageHealthDriver
+
+    driver = StorageHealthDriver(db=_DB())
+    reading = driver.read({"key": "intero_storage_risk"})
+    assert reading.status == "ok"
+    assert reading.value == 0.0
+
+
 @pytest.mark.parametrize("scenario", SCENARIOS)
 def test_simulator_scenarios(scenario):
     """Опасные сценарии → margin 0; нормальные/отказ/high_load_below_knee → margin 1."""

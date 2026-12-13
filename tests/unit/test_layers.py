@@ -144,6 +144,20 @@ class _MockShield:
         return ShieldResult(blocked=self._blocked, violations=list(self._violations), fallback_action=fallback)
 
 
+class _GainsSource:
+    """Минимальный источник g_t для medium: get_all() -> GainVector.
+
+    medium-слой берёт живой g7 из контроллера (``controller.gains.get_all()``),
+    поэтому мок обязан отдать g_t, а не только ReturnValue из tick().
+    """
+
+    def __init__(self, gain_vector):
+        self._gain_vector = gain_vector
+
+    def get_all(self):
+        return self._gain_vector
+
+
 class _MockController:
     """Мок RuleController: возвращает фиксированный (action, g, mode, F_t)."""
 
@@ -156,6 +170,8 @@ class _MockController:
         self.last_pe = PredictionError()
         # MediumLayer теперь берёт общий переход контроллера для predicted_next.
         self.heuristic = HeuristicTransition()
+        # MediumLayer берёт живой g7 из контроллера (n_twitch = floor(base·g7)).
+        self.gains = _GainsSource(self._gains)
 
     def tick(self, h):
         self.tick_calls.append(h)
@@ -371,6 +387,33 @@ def test_medium_efferent_does_not_touch_separation(genome):
     written = store.writes[-1]["h"]
     assert written.sigma_user < 0.90  # sigma_user снижена действием (дуга замкнута)
     assert written.coreg_separation == pytest.approx(0.60)  # сепарация не обнулена
+
+
+def test_medium_band_entry_bonus_fires_on_sigma_into_band(genome):
+    """§5: вход переменной (sigma_self) в полосу даёт +0.2 → valence POSITIVE.
+
+    Прошлая запись держит sigma_self=0.54 (вне полосы, max 0.50). SELF_PROBE
+    снижает её до 0.49 (в полосе) → band_entry → бонус +0.2, хотя ΔF=ΔM=0.
+    Без фикса band_entry=False и валентность осталась бы NEUTRAL.
+    """
+    store = _MockStore()
+    prev_h = StateVector(
+        sigma_self=0.54, sigma_user=0.9, sigma_world=0.7, sigma_meta=1.0
+    )
+    store.write(
+        0, prev_h, GainVector(), 0.7, Valence(0.0, ValenceLabel.NEUTRAL),
+        Mode.STABILITY, PredictionError(), "medium",
+    )
+    controller = _MockController(action=Action.SELF_PROBE, f_t=0.7)
+    medium = _make_medium(genome, controller, store)
+
+    medium.tick(prev_h, tick=1)
+
+    written = store.writes[-1]
+    # Эфферентное замыкание: 0.54 − 0.05 = 0.49 → переменная вошла в полосу.
+    assert written["h"].sigma_self == pytest.approx(0.49)
+    assert written["valence"].label == ValenceLabel.POSITIVE
+    assert written["valence"].scalar == pytest.approx(0.2, abs=1e-6)
 
 
 def test_medium_writes_action_metadata(genome):

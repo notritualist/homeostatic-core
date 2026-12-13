@@ -20,8 +20,8 @@ consolidate and recalibrate are explicit stubs returning 0. The real model
 updates, episodic pruning and calibration arrive in phases 0.10b and 1.x.
 """
 
-__version__ = "1.1.0"
-__description__ = "Endogenous activity: sleep gating, cycles, replay, twitches, pruning"
+__version__ = "1.2.0"
+__description__ = "Endogenous activity: sleep gating, cycles, replay, live-g7 twitches, pruning"
 
 import logging
 import math
@@ -175,16 +175,24 @@ class EndogenousActivity:
     # ------------------------------------------------------------------
     # Цикл сна
     # ------------------------------------------------------------------
-    def sleep_cycle(self, mode: Mode = Mode.STABILITY) -> SleepReport:
+    def sleep_cycle(
+        self,
+        mode: Mode = Mode.STABILITY,
+        exploration_gain: Optional[float] = None,
+    ) -> SleepReport:
         """Выполняет один цикл сна для режима и возвращает отчёт.
 
         В PROTECTION — только micro-sleep (обслуживание памяти, без twitches),
         иначе — full sleep. Дефолт ``Mode.STABILITY`` выбран специально:
         спокойное состояние по умолчанию даёт полноценный сон (§6).
+
+        ``exploration_gain`` — живой g7 (§4.3), который подаёт medium-слой из
+        текущего вектора усилений: число twitches = ``floor(twitch_base · g7)``.
+        ``None`` — фолбэк 0.1 (совместимость с вызовами без g7).
         """
         if mode == Mode.PROTECTION:
             return self._micro_sleep()
-        return self._full_sleep()
+        return self._full_sleep(exploration_gain)
 
     def _micro_sleep(self) -> SleepReport:
         """Micro-sleep: только обслуживание памяти, без twitches и внешних эффектов.
@@ -206,15 +214,15 @@ class EndogenousActivity:
         logger.debug("Micro sleep: replayed=%s pruned=%s", report.replayed, report.pruned)
         return report
 
-    def _full_sleep(self) -> SleepReport:
+    def _full_sleep(self, exploration_gain: Optional[float] = None) -> SleepReport:
         """Full sleep: replay -> twitches -> consolidate -> prune -> recalibrate.
 
         ``replay`` берёт полный батч (``replay_batch``), затем идут twitches
         (самогенерация движений, §4.3), консолидация, прунинг и перекалибровка.
-        В отчёте ``mode=Mode.STABILITY``.
+        В отчёте ``mode=Mode.STABILITY``. ``exploration_gain`` — живой g7.
         """
         selected = self._replay(batch=self._replay_batch)
-        twitches = self._twitches()
+        twitches = self._twitches(exploration_gain)
         consolidated = self._consolidate()
         pruned = self._prune()
         calibration_error = self._recalibrate()
@@ -272,16 +280,22 @@ class EndogenousActivity:
         logger.debug("Replay selected %s of %s events", len(selected), len(records))
         return selected
 
-    def _twitches(self, exploration_gain: float = 0.1) -> int:
+    def _twitches(self, exploration_gain: Optional[float] = None) -> int:
         """Число twitches по §4.3: ``floor(twitch_base · g7)``, но не меньше 1.
 
-        ``exploration_gain`` — это g7 (§4.3). Дефолт 0.1 совпадает с
-        ``gain_bounds.exploration_gain.init`` генома. Генерация самих движений
-        и обучение на них — Фаза 1.3; здесь возвращается только количество.
-        ``max(1, …)`` гарантирует, что full sleep всегда даст хотя бы один
+        ``exploration_gain`` — это живой g7 (§4.3), который подаёт medium-слой
+        из текущего вектора усилений. ``None`` → фолбэк 0.1 (совпадает с
+        ``gain_bounds.exploration_gain.init``) для вызовов ``sleep_cycle`` без
+        g7. ``max(1, …)`` гарантирует, что full sleep всегда даст хотя бы один
         twitch (иначе ``test_full_sleep_has_twitches`` был бы хрупким при g7=0).
+
+        Это ЕДИНСТВЕННАЯ реализация формулы §4.3: дубль
+        ``GainSystem.get_twitch_count`` удалён, чтобы не было двух версий
+        одной формулы (раньше работала «неверная» — с хардкодом g7=0.1).
+        Генерация самих движений и обучение на них — Фаза 1.3.
         """
-        count = math.floor(self._twitch_base * float(exploration_gain))
+        g7 = 0.1 if exploration_gain is None else float(exploration_gain)
+        count = math.floor(self._twitch_base * g7)
         return max(1, count)
 
     # ------------------------------------------------------------------

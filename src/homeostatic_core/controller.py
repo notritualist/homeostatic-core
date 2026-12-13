@@ -27,8 +27,8 @@ supplied outcomes (principle #22): compute_prediction_errors never derives them
 from h_t.
 """
 
-__version__ = "1.1.0"
-__description__ = "Precision-weighted argmin over expected free energy with PE-aware action preference"
+__version__ = "1.2.0"
+__description__ = "Precision-weighted argmin over expected free energy with PE-aware action preference and trust-scaled w_source"
 
 from collections import deque
 import logging
@@ -81,6 +81,15 @@ _ACTION_COST = {
 # (расширение §8.2, этап 0.9b). Обращение к модели или в сеть уточняет мир
 # вместо того, чтобы снова спрашивать уже понятного пользователя.
 _WORLD_CHECKING_ACTIONS = frozenset({Action.CALL_MODEL, Action.CALL_INTERNET})
+
+# Поле группы C → ключ веса доверия источника (§8.1, §4.3): множитель w_source
+# в члене F. kappa_calibration/chi_contradictions источника не имеют (×1.0).
+_EPISTEMIC_SOURCE_CHANNEL = {
+    "sigma_user": "user",
+    "sigma_world": "model",
+    "sigma_self": "self_probe",
+    "sigma_meta": "self_probe",
+}
 
 # Окно усреднения δ⁺ = max(0, F_{t-1} − F_t) — положительного снижения
 # свободной энергии (успех действия). 30 medium-тиков ≈ 1 мин — тот же горизонт,
@@ -196,7 +205,12 @@ class RuleController:
         """
         return band_errors(h, self._setpoints)
 
-    def compute_F(self, h: StateVector, gains: GainVector) -> float:
+    def compute_F(
+        self,
+        h: StateVector,
+        gains: GainVector,
+        trust: Optional["TrustScorer"] = None,
+    ) -> float:
         """Свободная энергия F_t (§8.1): приоритетно-взвешенная сумма ρ_i.
 
         Два независимых источника:
@@ -211,9 +225,11 @@ class RuleController:
         ``coreg_internalization`` в F не входят. Все члены умножаются на
         sensory_precision g1 (π_base = 1).
 
-        Допущение 0.9b: ``w_source = 1.0`` (вес доверия источника в F не
-        подставляется — сигнатура без trust). В 0.10b появится
-        ``compute_F(h, gains, trust)`` с w_source для эпистемических полей.
+        ``trust`` — веса доверия источников w_source (§8.1, §4.3). При ``None``
+        w_source = 1.0 (обратная совместимость 0.9b). При наличии trust
+        эпистемические поля группы C взвешиваются по каналу источника
+        (``_source_weight``). Так закрыто обещание «compute_F(h, gains, trust)
+        с w_source для эпистемических полей».
         """
         g1 = gains.sensory_precision
         w_intero = self._genome.get_priority_weight(_INTERO_WEIGHT_GROUP)
@@ -231,9 +247,34 @@ class RuleController:
         for name, rho in self.band_errors(h).items():
             if rho == 0.0:
                 continue
-            total += self._genome.get_priority_weight(_priority_group_for(name)) * g1 * rho
+            w_source = self._source_weight(name, trust)
+            total += (
+                self._genome.get_priority_weight(_priority_group_for(name))
+                * g1
+                * rho
+                * w_source
+            )
 
         return total
+
+    def _source_weight(
+        self, field_name: str, trust: Optional["TrustScorer"]
+    ) -> float:
+        """Вес источника w_source^{q(i)} для поля в F (§8.1, §4.3).
+
+        Применяется ТОЛЬКО к эпистемическим полям группы C, у которых есть
+        канал-источник доверия (см. ``_EPISTEMIC_SOURCE_CHANNEL``). Поля
+        калибровки (``kappa_calibration``/``chi_contradictions``), групп A/B/D/E
+        и любые поля при ``trust is None`` получают w_source = 1.0.
+        """
+        if trust is None:
+            return 1.0
+        if StateVector.group_of(field_name) != "C":
+            return 1.0
+        channel = _EPISTEMIC_SOURCE_CHANNEL.get(field_name)
+        if channel is None:
+            return 1.0
+        return float(trust.get(channel))
 
     # ------------------------------------------------------------------
     # Раздельные ошибки предсказания (§0.8, §8.9) — только внешний референт
@@ -315,7 +356,8 @@ class RuleController:
         проверяющие мир, вместо повторного вопроса пользователю.
         """
         # Текущая F нужна и для ΔΣ-оценки, и как F-параметр predict (WAIT).
-        F_cur = self.compute_F(h, gains)
+        # Передаём trust: эпистемические поля взвешиваются по источнику (§8.1).
+        F_cur = self.compute_F(h, gains, self._trust)
         h_next = self._heuristic.predict(h, action, self._genome, F=F_cur)
 
         sigma_before = h.sigma_self + h.sigma_user + h.sigma_world
@@ -323,7 +365,7 @@ class RuleController:
         delta_sigma = sigma_before - sigma_after  # > 0 — неопределённость упала
 
         g7 = gains.exploration_gain
-        value = self.compute_F(h_next, gains)
+        value = self.compute_F(h_next, gains, self._trust)
         value -= self._beta_epistemic * g7 * delta_sigma
         value += self._lambda_cost * _ACTION_COST.get(action, 0.0)
 
@@ -435,7 +477,7 @@ class RuleController:
         g_cur = self._gains.get_all()
         violations = self._genome.check_invariants(h)
         mode = self._modes.evaluate(h, g_cur, violations)
-        free_energy = self.compute_F(h, g_cur)
+        free_energy = self.compute_F(h, g_cur, self._trust)
         action = self.choose(h, g_cur, mode)
 
         # T_stable — нормализованное число тиков без смены режима (как в GainSystem).

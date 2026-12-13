@@ -1,5 +1,14 @@
 # Development Log (Summary)
 
+## 2026-12-13 — Fix: closed 4 gaps (band_entry, storage_risk, w_source/calibration, g7 in twitches)
+
+- **band_entry:** `medium_layer.py` (1.3.0) computes valence AFTER efferent closure; `_band_entry_occurred(prev_h, h_next)` adds +0.2 when a variable enters its band (`band_entry_bonus` is no longer dead).
+- **storage_risk:** `storage_health.py` (2.0.0) — real write_probe (read-probe of the append-only `hc_state_versions`) when a `db` is injected; no DB → missing → hold_last 0.0; failure → error/risk 1.0 (PROTECTION). The Tier-0 `storage_integrity` invariant is no longer inert. `wal_lag`/`checksum_sample` deferred to phase 1+.
+- **w_source + calibration:** `compute_F(h, gains, trust)` (controller 1.2.0) weights epistemic fields by the source channel; `CalibrationTracker` is wired into the facade (fed from `observe()` via the observed channel only); `kappa_calibration` stays 0.0 in phase 0 (external referent is phase 1).
+- **g7 in twitches:** `endogenous.py` (1.2.0) `_twitches(g7)` uses the live `exploration_gain`; the duplicate `GainSystem.get_twitch_count` was removed (gains 1.1.0).
+- Spec/devlog: stale "0.10b" promises corrected; real deferrals marked phase 1/1.3.
+- Checks: `pytest tests/ -q` → 283 passed.
+
 ## 2026-12-13 — Fix: positive reinforcement via avg_delta_plus (δ⁺ from F history)
 
 - **Problem:** `RuleController.tick` hard-coded `avg_delta_plus=0.0, r_policy=0.0`, so `ĝ² = 1 − 0.7·g5`: `action_precision` only dropped with threat and never grew on success; `b1=1.20, b2=0.50` were never consumed.

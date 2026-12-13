@@ -256,9 +256,7 @@ def test_epsilon_equals_exploration_gain(genome):
     assert system.get_epsilon() == pytest.approx(0.2)
 
 
-def test_twitch_count_scales(genome):
-    """n_twitch = floor(base · g7)."""
-    low = GainSystem(genome, initial_gains=GainVector(exploration_gain=0.1))
-    high = GainSystem(genome, initial_gains=GainVector(exploration_gain=0.3))
-    assert low.get_twitch_count(20) == 2    # floor(20·0.1)
-    assert high.get_twitch_count(20) == 6   # floor(20·0.3)
+def test_twitch_count_lives_in_endogenous(genome):
+    """Формула §4.3 живёт ТОЛЬКО в endogenous._twitches (дубль удалён)."""
+    system = GainSystem(genome)
+    assert not hasattr(system, "get_twitch_count")

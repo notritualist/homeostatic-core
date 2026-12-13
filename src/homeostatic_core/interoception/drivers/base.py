@@ -6,9 +6,10 @@ Base types and interface for substrate sensor drivers.
 A driver turns one sensor configuration (a dict from interoception_config.yaml)
 into a SensorReading: a raw value plus a status of ok / missing / error. Timing
 and the stale decision are NOT the driver's job: the manager treats a sensor
-that stops producing fresh values as stale. Real storage-health checks and the
-HTTP probe's live path are deferred to later phases (storage: 0.10b, net: 2+);
-on 0.6b they are stubs / null-endpoint handling.
+that stops producing fresh values as stale. The storage-health driver runs a
+write_probe on the append-only history from phase 0 (wal_lag / checksum_sample
+are deferred to phase 1+); the HTTP probe's live path is deferred to phase 2+
+(null-endpoint handling on 0.6b).
 """
 
 from dataclasses import dataclass
