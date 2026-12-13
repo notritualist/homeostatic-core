@@ -10,10 +10,17 @@ flapping). A Tier 0 violation, by contrast, switches to PROTECTION immediately:
 real danger must not wait for the dwell window. The system also exposes the
 allowed actions, the layer schedule and the raw stability tick counter that
 feeds GainStats.t_stable.
+
+NOTE (§4.3 vs §8.3): dwell = 1 + floor(10·g4) is implemented by GainSystem.
+get_dwell_ticks, but wiring it here (instead of min_dwell_ticks) was verified to
+break the §8.3 convergence invariant (F→0): at rest g4→1.0 gives dwell≈11, so a
+gentle substrate never enters EXPLORATION, sigma_user/sigma_world stay out of
+band and the free-energy floor rises (~0.113 > 0.1). Wiring g4-dwell needs a
+companion boot/exploration policy decision first; deferred (see tests/known_inert).
 """
 
-__version__ = "1.1.0"
-__description__ = "Three-mode gate with hysteresis, immediate protection on violation, and restart restore"
+__version__ = "1.1.1"
+__description__ = "Three-mode gate with min_dwell hysteresis, immediate protection on violation, restart restore; g4-dwell deferred (§4.3 vs §8.3)"
 
 import logging
 from typing import TYPE_CHECKING, Iterable

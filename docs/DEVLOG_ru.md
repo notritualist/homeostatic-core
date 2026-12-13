@@ -5,12 +5,13 @@
 - **проблема:** `test_genome_params_consumed` проверяет лишь присутствие строкового литерала; `b2` читается, но умножается на `r_policy=0.0` → эффекта нет, тест зелёный (ложное «потребление»).
 - **`tests/unit/test_genome_params_effective.py` (новый):** мутационный страж — для каждого Phase-0 **числового** листа ±20% (связанные листья — вместе), фиксированные сценарии (healthy+наблюдения, мягкий PROTECTION по threat, реальный `InteroceptionManager`+`SubstrateSimulator`, бюджет/предсон/сепарация/колеблющийся субстрат), расширенный вектор метрик (TV действий/режимов/валентности; F/sp/threat/сны/confidence; PE-каналы, калибровка, интернализация). `layers.*` — отдельный прямой тест `fast_interval_ms`. Бюджет ≤10с (кэш YAML через `CSafeLoader`, раннее завершение при первом эффекте).
 - **`tests/known_inert.py` (новый):** реестр инертных параметров с классом (A — дефект проводки; B — пробел сценария). Тест xfail(strict=True): починят проводку — XPASS→FAIL (долг-страж).
-- **находка (класс A):** `g2/g3/g4` (`action_precision`/`arousal_gain`/`inhibition_gain`) **не применяются** в рантайме Фазы 0 (§4.3 не подключён) → `b1/b3/c1/S_ref/d1/d2` инертны; плюс мёртвая обвязка `max_candidates`, `pe_calibration_window`, `initial_internet`, `separation_repair_threshold`, `pe_user_smoothing`, `sigma_self/world.{initial,target}_support` (`regulatory_support` не зовётся).
-- **класс B:** `lambda_affiliation` (бонус query_user замаскирован repair-override/тайбрейкером), `micro_sleep_force_delta` (sp_delta у интервала далеко от окна force_delta) — нужен отдельный сценарий.
-- **`genome.yaml`:** `phase_gate` — только `b2 → 1` (награда политик требует контроллера политик, Фаза 1) и `max_candidates → 2` (LLM-пропозер §0.7). `b1/b3/c1/d1/d2` в phase_gate НЕ вносились (§4.3 — Фаза 0).
-- **тесты:** `pytest tests/` → **355 passed, 16 xfailed**; новый файл — **49 passed, 16 xfailed** за ~9.7с.
+- **триаж g2/g3/g4 по осям:** g2 (`action_precision`, b1/b2/b3) → **класс D** (потребители `η_policy`/`θ_act` — Фаза 1/2); g3 (`arousal_gain`, c1/S_ref) — **проводка сделана** (в `observe()` при `arousal_gain>0.7` α_obs×2, §4.3), но эффект спящий (g3≤0.60 в сценариях) → **класс B**; g4 (`inhibition_gain`, d1/d2) — **класс A, отложено**: g4-dwell (§4.3) проверен и ломает §8.3-сходимость (F-пол 0.113>0.1, sigma_user/world замерзают) → нужен boot/exploration-policy.
+- **прочий класс A:** `pe_calibration_window`, `initial_internet`, `separation_repair_threshold`, `pe_user_smoothing`, `sigma_self/world.{initial,target}_support` (`regulatory_support` не зовётся).
+- **класс B:** `lambda_affiliation`, `micro_sleep_force_delta`, `c1/S_ref` — нужен отдельный детерминированный сценарий.
+- **`genome.yaml`:** `phase_gate` — `action_precision.b1/b2/b3 → 1` (весь g2 в Фазу 1/2) и `max_candidates → 2` (LLM-пропозер §0.7). `c1/S_ref`/`d1/d2` НЕ вносились (есть потребители Фазы 0).
+- **тесты:** `pytest tests/` → **355 passed, 14 xfailed**; новый файл — **49 passed, 14 xfailed** за ~9.6с.
 - **A4-оговорка:** абляция «заморозка всех gains» PASS засчитан за счёт g1/g5/g6/g7 и не проверяет причинность отдельных осей.
-- **не делалось:** применение g2/g3/g4 и расщепление A4 на A4.1…A4.7 — отдельный этап.
+- **не делалось:** g4-dwell откачен (нужен boot/exploration-policy); g3-удвоение включено, но не наблюдаемо (нужен high-surprise сценарий); расщепление A4 — отдельный этап.
 
 ## 2026-12-13 — P1: chi_contradictions убран из Tier 0 (Фаза 3)
 

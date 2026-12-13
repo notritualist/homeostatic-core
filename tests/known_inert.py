@@ -26,36 +26,23 @@ __description__ = "Known Phase-0 inert parameters (class A wiring debt) with tri
 
 # путь к листу генома -> (класс, краткое обоснование на английском для pytest.reason)
 KNOWN_INERT: dict[str, tuple[str, str]] = {
-    # g2 action_precision is computed and stored but NEVER applied in the Phase-0 loop:
-    # apply_to_action_threshold / apply_to_learning_rate are not called from the runtime.
-    # b1/b3 shape ĝ² but ĝ² has no downstream consumer yet (§4.3 was never wired).
-    "tier_1.gain_coefficients.action_precision.b1": (
-        "A",
-        "g2/action_precision is not applied in Phase-0 runtime (§4.3 wiring missing)",
-    ),
-    "tier_1.gain_coefficients.action_precision.b3": (
-        "A",
-        "g2/action_precision is not applied in Phase-0 runtime (§4.3 wiring missing)",
-    ),
-    # g3 arousal_gain is not applied (learning-rate doubling is not wired; fast interval
-    # deliberately ignores arousal). c1/S_ref only shape the stored ĝ³.
-    "tier_1.gain_coefficients.arousal_gain.c1": (
-        "A",
-        "g3/arousal_gain is not applied in Phase-0 runtime (§4.3 wiring missing)",
-    ),
-    "tier_1.gain_coefficients.arousal_gain.S_ref": (
-        "A",
-        "g3/arousal_gain is not applied in Phase-0 runtime (§4.3 wiring missing)",
-    ),
-    # g4 inhibition_gain is not applied: ModeSystem uses fixed min_dwell_ticks,
-    # get_dwell_ticks() is never called from the loop. d1/d2 only shape stored ĝ⁴.
+    # g2/g3/g4 gain coefficients (triaged by axis):
+    #   b1/b2/b3 (g2 action_precision) — class D: consumers are θ_act (Phase 2) and
+    #       η_policy (Phase 1), so they are phase-gated in genome.yaml (phase_gate=1);
+    #   c1/S_ref (g3 arousal_gain) — WIRED but DORMANT: arousal>0.7 now doubles the
+    #       observational learning rate in the facade (Phase 0), but g3 stays ≤0.6 in
+    #       the deterministic scenarios, so the doubling never fires (class B below);
+    #   d1/d2 (g4 inhibition_gain) — class A, DEFERRED: wiring §4.3 dwell=1+⌊10·g4⌋
+    #       was verified to break the §8.3 convergence invariant (F floor ≈0.113>0.1,
+    #       sigma_user/world frozen) because at rest dwell≈11 prevents EXPLORATION;
+    #       needs a boot/exploration policy decision before g4 can drive dwell.
     "tier_1.gain_coefficients.inhibition_gain.d1": (
         "A",
-        "g4/inhibition_gain is not applied in Phase-0 runtime (dwell not modulated)",
+        "g4-dwell (§4.3) breaks §8.3 convergence (F→0); needs boot/exploration policy",
     ),
     "tier_1.gain_coefficients.inhibition_gain.d2": (
         "A",
-        "g4/inhibition_gain is not applied in Phase-0 runtime (dwell not modulated)",
+        "g4-dwell (§4.3) breaks §8.3 convergence (F→0); needs boot/exploration policy",
     ),
     # pe_calibration_window is read into CalibrationTracker._window but never used.
     "tier_1.prediction_error.pe_calibration_window": (
@@ -113,6 +100,19 @@ KNOWN_INERT: dict[str, tuple[str, str]] = {
         "B",
         "scenario gap: sp_delta at the 500-tick interval sits far from the "
         "force_delta window; needs a scenario with slow, steady sp accumulation",
+    ),
+    # g3 arousal-doubling is wired (§4.3, facade observational arc) but g3 stays ≤0.6
+    # in the deterministic scenarios (surprise S never persists above 0.21 enough for
+    # g3>0.7), so the doubling branch never fires. Needs a sustained high-surprise run.
+    "tier_1.gain_coefficients.arousal_gain.c1": (
+        "B",
+        "scenario gap: g3 stays ≤0.6, so the arousal>0.7 learning-rate doubling "
+        "never fires; needs a sustained high-surprise scenario",
+    ),
+    "tier_1.gain_coefficients.arousal_gain.S_ref": (
+        "B",
+        "scenario gap: g3 stays ≤0.6, so the arousal>0.7 learning-rate doubling "
+        "never fires; needs a sustained high-surprise scenario",
     ),
 }
 

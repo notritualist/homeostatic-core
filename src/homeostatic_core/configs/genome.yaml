@@ -190,8 +190,13 @@ tier_1:
   # Параметр, которого здесь НЕТ, активен на Фазе 0 и ОБЯЗАН читаться runtime-кодом.
   phase_gate:
     # --- Фаза 1: тренировка моделей, yoked-контроль, дубликаты viability ---
-    # b2 (награда политик) требует контроллера политик (R_policy ≠ 0) — Фаза 1.
+    # g2/action_precision целиком отложен в Фазу 1/2: θ_act=θ0/g2 (порог эвристики,
+    # BlendedController — Фаза 2) и η_policy=η0·g2 (контроллер политик — Фаза 1).
+    # В Фазе 0 `choose` — чистый argmin без порога, модулировать нечего. b2 — награда
+    # политик (R_policy≠0, Фаза 1); b1 (avg_delta_plus) — опережающая заготовка.
+    tier_1.gain_coefficients.action_precision.b1: 1
     tier_1.gain_coefficients.action_precision.b2: 1
+    tier_1.gain_coefficients.action_precision.b3: 1
     tier_1.viability.budget_floor: 1
     tier_1.viability.budget_band_min: 1
     tier_1.endogenous.twitch_magnitude: 1

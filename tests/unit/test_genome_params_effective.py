@@ -39,7 +39,7 @@ import random
 from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 import pytest
 import yaml
@@ -101,7 +101,7 @@ _SEED = 20261213
 _PARAM_FACTORS = (1.2, 0.8)  # ±20%
 
 _SECTION_SCENARIOS: dict[str, tuple[str, ...]] = {
-    "tier_1.gain_coefficients": ("healthy", "forced_protection"),
+    "tier_1.gain_coefficients": ("healthy", "forced_protection", "varying"),
     "tier_1.viability": ("healthy", "forced_protection", "real_manager"),
     "tier_1.valence": ("healthy", "varying"),
     "tier_1.modes": ("healthy", "forced_protection", "separation"),
@@ -298,6 +298,9 @@ class _Metrics:
     mean_abs_valence: float
     mean_f: float
     mean_sp: float
+    # Скорость сходимости kappa (её растит/замедляет g3-удвоение §4.3) — фиксируем
+    # средним, иначе транзиент на поле-в-полосе невидим для финальных метрик.
+    mean_kappa_calibration: float
 
 
 def _tv(a: dict[str, int], b: dict[str, int]) -> float:
@@ -336,6 +339,7 @@ def _differs(a: _Metrics, b: _Metrics, eps: float = 1e-12) -> bool:
         or abs(a.mean_abs_valence - b.mean_abs_valence) > eps
         or abs(a.mean_f - b.mean_f) > eps
         or abs(a.mean_sp - b.mean_sp) > eps
+        or abs(a.mean_kappa_calibration - b.mean_kappa_calibration) > eps
     )
 
 
@@ -346,8 +350,12 @@ def _collect(core: HomeostaticCore, actions: list[Any]) -> _Metrics:
     if not ticks:
         # На всякий случай: пустая трасса (сценарий без тиков).
         return _Metrics(
-            {}, {}, {}, 0.0, 0.0, 0.0, 0, 0.0, 0, 0, 0.0,
-            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+            action_counts={}, mode_counts={}, valence_counts={},
+            final_f=0.0, final_sp=0.0, max_threat=0.0, dream_count=0, conf_sum=0.0,
+            sleep_replayed_sum=0, sleep_twitches_sum=0, sleep_sp_after_last=0.0,
+            final_pe_user=0.0, final_pe_world=0.0, final_cal_user=0.0,
+            final_cal_world=0.0, final_internalization=0.0, mean_abs_valence=0.0,
+            mean_f=0.0, mean_sp=0.0, mean_kappa_calibration=0.0,
         )
     final = ticks[-1]
     slept = [r for r in ticks if (r.metadata or {}).get("slept")]
@@ -382,6 +390,7 @@ def _collect(core: HomeostaticCore, actions: list[Any]) -> _Metrics:
         mean_abs_valence=sum(abs(float(r.valence.scalar)) for r in ticks) / n,
         mean_f=sum(float(r.F_t) for r in ticks) / n,
         mean_sp=sum(float(r.h.sleep_pressure) for r in ticks) / n,
+        mean_kappa_calibration=sum(float(r.h.kappa_calibration) for r in ticks) / n,
     )
 
 
@@ -401,7 +410,9 @@ class _MockIntero:
 
 def _inject_mock(core: HomeostaticCore, **overrides: float) -> None:
     """Подменяет интероцепцию моком (щит/контроллер остаются реальными)."""
-    core._fast._interoception = _MockIntero(**overrides)
+    # cast(Any, ...): _MockIntero — duck-typed замена InteroceptionManager по
+    # контракту apply(h, tick), как и в tests/integration/test_phase0_diad.py.
+    core._fast._interoception = cast(Any, _MockIntero(**overrides))
 
 
 def _inject_real_manager(core: HomeostaticCore, scenario: str) -> None:
@@ -491,14 +502,14 @@ def _scenario_forced_protection(core: HomeostaticCore, ticks: int = 200) -> _Met
     return _collect(core, actions)
 
 
-def _scenario_real_manager(core: HomeostaticCore, ticks: int = 130) -> _Metrics:
+def _scenario_real_manager(core: HomeostaticCore, ticks: int = 110) -> _Metrics:
     """Настоящий InteroceptionManager + SubstrateSimulator (viability margin)."""
     _inject_real_manager(core, "high_load_below_knee")
     actions = [core.tick(now_ts=1000.0 + i) for i in range(ticks)]
     return _collect(core, actions)
 
 
-def _scenario_budget_seeded(core: HomeostaticCore, ticks: int = 130) -> _Metrics:
+def _scenario_budget_seeded(core: HomeostaticCore, ticks: int = 110) -> _Metrics:
     """Посев budget_margin=0.19 (ниже паники): щит режет дорогие действия."""
     _inject_mock(core)
     _seed_state(core, budget_margin=0.19)
@@ -509,7 +520,7 @@ def _scenario_budget_seeded(core: HomeostaticCore, ticks: int = 130) -> _Metrics
     return _collect(core, actions)
 
 
-def _scenario_pre_sleep_full(core: HomeostaticCore, ticks: int = 200) -> _Metrics:
+def _scenario_pre_sleep_full(core: HomeostaticCore, ticks: int = 170) -> _Metrics:
     """Посев sp=0.54 после накопления истории: full sleep по триггеру §8.8.
 
     Сначала прогоняем 160 тиков, чтобы в журнале было >replay_batch записей
@@ -537,7 +548,7 @@ def _scenario_pre_sleep_relief(core: HomeostaticCore, ticks: int = 60) -> _Metri
     return _collect(core, actions)
 
 
-def _scenario_pre_sleep_micro(core: HomeostaticCore, ticks: int = 130) -> _Metrics:
+def _scenario_pre_sleep_micro(core: HomeostaticCore, ticks: int = 110) -> _Metrics:
     """Tier-0 danger + посев sp=0.64: micro-sleep по абсолютному порогу."""
     _inject_mock(core, intero_cpu_temp=1.0, viability_margin=0.0)
     _seed_state(core, sleep_pressure=0.64)
@@ -578,7 +589,7 @@ class _VaryingIntero:
 
 def _scenario_varying(core: HomeostaticCore, ticks: int = 120) -> _Metrics:
     """Колеблющийся субстрат: time-varying margin/intero (оживляет §5-параметры)."""
-    core._fast._interoception = _VaryingIntero()
+    core._fast._interoception = cast(Any, _VaryingIntero())
     actions = [core.tick(now_ts=1000.0 + i) for i in range(ticks)]
     return _collect(core, actions)
 

@@ -5,12 +5,13 @@
 - **problem:** `test_genome_params_consumed` only checks that a string literal is present; `b2` is read but multiplied by `r_policy=0.0` → no effect, test still green (false "consumed").
 - **`tests/unit/test_genome_params_effective.py` (new):** mutation guard — for every Phase-0 **numeric** leaf, ±20% (linked leaves together), fixed scenarios (healthy+observations, soft/threshold PROTECTION, real `InteroceptionManager`+`SubstrateSimulator`, budget/sleep/separation/varying substrate), extended metric vector (TV of actions/modes/valence; F/sp/threat/dreams/confidence; PE channels, calibration, internalization). `layers.*` — a dedicated direct `fast_interval_ms` test. Runtime ≤10s (YAML cache via `CSafeLoader`, early exit on first effect).
 - **`tests/known_inert.py` (new):** registry of inert params with a triage class (A — wiring defect; B — scenario gap). The test xfails them with `strict=True` (debt guard: once wired, XPASS→FAIL).
-- **finding (class A):** `g2/g3/g4` (`action_precision`/`arousal_gain`/`inhibition_gain`) are **not applied** in the Phase-0 runtime (§4.3 unwired) → `b1/b3/c1/S_ref/d1/d2` inert; plus dead wiring `max_candidates`, `pe_calibration_window`, `initial_internet`, `separation_repair_threshold`, `pe_user_smoothing`, `sigma_self/world.{initial,target}_support` (`regulatory_support` never called).
-- **class B:** `lambda_affiliation` (query_user bonus masked by repair-override/tiebreaker), `micro_sleep_force_delta` (sp_delta at the interval is far from the force_delta window) — need a dedicated scenario.
-- **`genome.yaml`:** `phase_gate` — only `b2 → 1` (policy reward requires the policy controller, Phase 1) and `max_candidates → 2` (LLM proposer §0.7). `b1/b3/c1/d1/d2` were NOT phase-gated (§4.3 — Phase 0).
-- **tests:** `pytest tests/` → **355 passed, 16 xfailed**; new file — **49 passed, 16 xfailed** in ~9.7s.
+- **g2/g3/g4 triaged by axis:** g2 (`action_precision`, b1/b2/b3) → **class D** (consumers `η_policy`/`θ_act` are Phase 1/2); g3 (`arousal_gain`, c1/S_ref) — **wired** (`observe()` doubles α_obs when `arousal_gain>0.7`, §4.3) but dormant (g3≤0.60 in scenarios) → **class B**; g4 (`inhibition_gain`, d1/d2) — **class A, deferred**: g4-dwell (§4.3) was verified to break §8.3 convergence (F floor 0.113>0.1, sigma_user/world frozen) → needs a boot/exploration policy.
+- **other class A:** `pe_calibration_window`, `initial_internet`, `separation_repair_threshold`, `pe_user_smoothing`, `sigma_self/world.{initial,target}_support` (`regulatory_support` never called).
+- **class B:** `lambda_affiliation`, `micro_sleep_force_delta`, `c1/S_ref` — need a dedicated deterministic scenario.
+- **`genome.yaml`:** `phase_gate` — `action_precision.b1/b2/b3 → 1` (all of g2 into Phase 1/2) and `max_candidates → 2` (LLM proposer §0.7). `c1/S_ref`/`d1/d2` were NOT phase-gated (they have Phase-0 consumers).
+- **tests:** `pytest tests/` → **355 passed, 14 xfailed**; new file — **49 passed, 14 xfailed** in ~9.6s.
 - **A4 caveat:** the "freeze all gains" ablation passes on g1/g5/g6/g7 and does not verify the causality of individual axes.
-- **not done:** applying g2/g3/g4 and splitting A4 into A4.1…A4.7 — a separate stage.
+- **not done:** g4-dwell reverted (needs boot/exploration policy); g3-doubling wired but unobservable (needs a high-surprise scenario); A4 split — separate stage.
 
 ## 2026-12-13 — P1: chi_contradictions removed from Tier 0 (Phase 3)
 

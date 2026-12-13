@@ -706,8 +706,13 @@ class HomeostaticCore:
             # chi_contradictions на Фазе 0 НЕ выводится: это поле пишет только
             # contradiction_tracker (Фаза 3). Рассинхрон каналов PE — производная,
             # её medium-слой пишет в metadata.pe_channel_divergence, а не в h.
-            g1 = self._gains.get_all().sensory_precision
-            alpha_obs = min(1.0, self._alpha_observation * g1)
+            # §4.3: learning rate наблюдательной дуги = alpha_observation·g1, и при
+            # arousal_gain (g3) > 0.7 он удваивается (Фаза 0: δΣ-обновление kappa).
+            # g2 (action/policy precision) сюда НЕ входит — её потребители Фаза 1/2.
+            gains_now = self._gains.get_all()
+            alpha_obs = min(1.0, self._alpha_observation * gains_now.sensory_precision)
+            if gains_now.arousal_gain > 0.7:
+                alpha_obs = min(1.0, alpha_obs * 2.0)
             target_kappa = self._calibration.get_calibration_error_world()
             self._pending_kappa += alpha_obs * (target_kappa - self._pending_kappa)
             self._last_prediction[source] = observed
