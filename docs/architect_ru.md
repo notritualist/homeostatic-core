@@ -1,6 +1,6 @@
 # Архитектура homeostatic-core
 
-Текущее состояние: Фаза 0, этап 0.9a завершён — периферия контроллера: HeuristicTransition (эвристика переходов на 6 активных действий, REFUSE→ValueError), ViabilityShield (жёсткий гейт: Tier 0→бюджет→threat→REFUSE, phase параметром), FallbackPolicy (без predictor/self_model/controller, порог из генома), TrustScorer (веса по {user,internet,model,self_probe}); 31 новый тест (181 всего). Пакет 0.1.0. Этап 0.9b (RuleController + калибровка) впереди.
+Текущее состояние: Фаза 0, этап 0.9b завершён — контроллер и калибровка: RuleController (compute_F по §8.1, argmin ожидаемой свободной энергии G(a) по §8.2 с PE_world-бонусом, раздельные PE_user/PE_world из внешних исходов, ε-greedy с ε=g7, один тик tick()), CalibrationTracker (два независимых EMA-канала PE_user/PE_world против внешнего референта, read-out предсказательных целей). Опирается на 0.9a: HeuristicTransition (общий со щитом), ViabilityShield, FallbackPolicy, TrustScorer. 24 новых теста (205 всего). Пакет 0.1.0. Этап 0.10a (эндогенная активность) впереди.
 
 homeostatic-core/
 ├── pyproject.toml                 # Метаданные пакета, setuptools src-layout, pytest
@@ -45,6 +45,8 @@ homeostatic-core/
 │       ├── viability_shield.py    # Жёсткий гейт (0.9a): check(h,a,gains,phase) → ShieldResult
 │       ├── fallback_policy.py     # Безопасный fallback (0.9a): choose(h) → Action, без predictor/self_model
 │       ├── trust_scorer.py        # Доверие (0.9a): веса по {user,internet,model,self_probe}, pe_epsilon
+│       ├── controller.py          # Контроллер (0.9b): compute_F (§8.1), argmin G(a) с PE_world-бонусом (§8.2), раздельные PE, ε-greedy, tick()
+│       ├── calibration.py         # Калибровка (0.9b): два независимых EMA-канала PE_user/PE_world против внешнего референта
 │       ├── configs/
 │       │   ├── genome.yaml        # Геном ядра: Tier 0/1/2 + ontogeny (дословно §10.2)
 │       │   ├── interoception_config.yaml  # Датчики (0.6): servers, criticality, type_pattern, fallback
@@ -86,7 +88,9 @@ homeostatic-core/
 │       ├── test_heuristic_transition.py # 11 item: 6 действий, F-масштаб, REFUSE, неизменяемость
 │       ├── test_viability_shield.py     # 9 тестов: порядок гейта, бюджет, threat, REFUSE/phase
 │       ├── test_fallback.py             # 5 тестов: wait/query_user, пороги из генома
-│       └── test_trust_scorer.py         # 6 тестов: per-query-type, дискрет/непрерыв, клип
+│       ├── test_trust_scorer.py         # 6 тестов: per-query-type, дискрет/непрерыв, клип
+│       ├── test_controller.py           # 15 тестов: F, argmin G(a), ε-greedy, раздельные PE, PE_world-бонус, порядок C(a), tick
+│       └── test_calibration.py          # 9 тестов: два канала, сходимость, предсказательные цели, reset, внешний референт
 └── scripts/
     ├── check_substrate_availability.py  # Предполётный чек субстрата (0.6a; ручной, не pytest)
     └── monitor_interoception.py         # Живой монитор интероцепции (0.6b, реальное железо)

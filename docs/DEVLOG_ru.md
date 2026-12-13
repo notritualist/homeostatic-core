@@ -1,5 +1,13 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — Фаза 0, этап 0.9b «RuleController + калибровка»
+
+- `controller.py`: `RuleController(genome, gains, modes, coreg, trust, heuristic)` — `compute_F(h, gains)` (§8.1: 13 интеро-полей односторонней `4·max(0,h−0.5)²` под `tier0_intero` + ошибки полос под весами групп; `coreg_internalization` и производные поля исключены; допущение `w_source=1.0` до 0.10b). `expected_free_energy(h, a, gains)` = §8.2 с `predict(..., F=F_cur)` (WAIT корректно штрафуется при высоком F) и новым `λ_pe·PE_world`-бонусом для `call_model`/`call_internet`. `choose` перебирает `allowed_actions ∩ ACTIVE_ACTIONS` (никогда REFUSE), repair-override по `coreg.needs_repair`, ε-greedy `ε=g7`, иначе argmin G. `compute_prediction_errors(h, predicted, actual_user, actual_world)` читает только внешние исходы (принцип #22). `tick` → `(CoreAction, GainVector, Mode, F)`, `F_hat≈прошлое F`.
+- `calibration.py`: `CalibrationTracker(genome)` — два независимых EMA-канала `record_pe_user`/`record_pe_world` (PE снаружи), `get_calibration_error_*`, `is_calibrated_*`, `get_predictive_goal_errors(h)` (read-out четырёх целевых переменных §8.10), `reset`.
+- Геном §8.2/§10.2: `controller.lambda_pe: 0.50`. `genome_registry.py` → 1.3.0: `_validate_controller` (`lambda_pe >= 0`).
+- Тесты (без БД): контроллер 15, калибровка 9 = 24 item (всего 205).
+- Проверки: `pytest tests/` → `205 passed`.
+
 ## 2026-12-13 — Фаза 0, этап 0.9a «Периферия контроллера»
 
 - `predictor.py`: `HeuristicTransition` — stateless `predict(h, action, genome, F=0.0)` на 6 активных действий; REFUSE → `ValueError`; `replace(h)` (вход не мутируется); не клипает h' (выход за полосу штрафуется через `ρ_i` в §8.1). `F` входит только в ветку WAIT (`min(F, f_sat)`).

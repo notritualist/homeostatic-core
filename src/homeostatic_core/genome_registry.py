@@ -16,7 +16,7 @@ homeostatic_core.hc_genome_registry (V002). The column tier is a technical
 NOT NULL filler for version/generation, not a semantic Tier 0.
 """
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 __description__ = "Read-only three-tier genome registry with explicit validation"
 
 import copy
@@ -459,6 +459,7 @@ class GenomeRegistry:
         self._validate_gain_bounds(errors, tier_1)
         self._validate_knees(errors, tier_1)
         self._validate_simple_sections(errors, tier_1)
+        self._validate_controller(errors, tier_1)
         self._validate_trust(errors, tier_1)
         self._validate_fallback(errors, tier_1)
         self._validate_endogenous(errors, tier_1)
@@ -630,6 +631,26 @@ class GenomeRegistry:
         for section in ("valence", "modes", "controller", "trust", "layers", "fallback"):
             if not isinstance(tier_1.get(section), dict):
                 errors.append(f"tier_1.{section} must be a mapping")
+
+    def _validate_controller(
+        self, errors: list[str], tier_1: dict[str, Any]
+    ) -> None:
+        """Проверяет секцию контроллера: λ_pe ∈ [0, 5] (§8.2, 0.9b).
+
+        Верхняя граница — защита от опечатки (0.5 vs 5.0 легко перепутать):
+        при λ_pe > 5 член −λ_pe·PE_world доминировал бы над F (0.1–4.0) и
+        система всегда выбирала бы call_model/call_internet при PE_world > 0.
+        Это не искусственное сужение, а явная граница разумного pull к
+        проверке мира.
+        """
+        controller = tier_1.get("controller")
+        if not isinstance(controller, dict):
+            errors.append("tier_1.controller must be a mapping")
+            return
+
+        lambda_pe = _number_or_none(controller.get("lambda_pe"))
+        if lambda_pe is None or not (0.0 <= lambda_pe <= 5.0):
+            errors.append("tier_1.controller.lambda_pe must be in [0, 5]")
 
     def _validate_trust(
         self, errors: list[str], tier_1: dict[str, Any]

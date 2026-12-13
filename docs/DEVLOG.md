@@ -1,5 +1,13 @@
 # Development Log (Summary)
 
+## 2026-12-13 — Phase 0, Stage 0.9b "RuleController + Calibration"
+
+- `controller.py`: `RuleController(genome, gains, modes, coreg, trust, heuristic)` — `compute_F(h, gains)` (§8.1: 13 intero fields one-sided `4·max(0,h−0.5)²` under `tier0_intero`, plus band errors under their group weights; `coreg_internalization` and derived fields are excluded; `w_source=1.0` assumption until 0.10b). `expected_free_energy(h, a, gains)` = §8.2 with `predict(..., F=F_cur)` (so WAIT is penalised under high F) and a new `λ_pe·PE_world` bonus for `call_model`/`call_internet`. `choose` iterates `allowed_actions ∩ ACTIVE_ACTIONS` (never REFUSE), applies a repair-override on `coreg.needs_repair`, ε-greedy `ε=g7`, else argmin G. `compute_prediction_errors(h, predicted, actual_user, actual_world)` only reads external outcomes (principle #22). `tick` → `(CoreAction, GainVector, Mode, F)` with `F_hat≈previous F`.
+- `calibration.py`: `CalibrationTracker(genome)` — two independent EMA channels `record_pe_user`/`record_pe_world` (PE from outside), `get_calibration_error_*`, `is_calibrated_*`, `get_predictive_goal_errors(h)` (read-out of the four §8.10 target variables), `reset`.
+- Genome §8.2/§10.2: `controller.lambda_pe: 0.50`. `genome_registry.py` → 1.3.0: `_validate_controller` (`lambda_pe >= 0`).
+- Tests (DB-free): controller 15, calibration 9 = 24 items (205 total).
+- Checks: `pytest tests/` → `205 passed`.
+
 ## 2026-12-13 — Phase 0, Stage 0.9a "Controller Periphery"
 
 - `predictor.py`: `HeuristicTransition` — stateless `predict(h, action, genome, F=0.0)` over the six active actions; REFUSE -> `ValueError`; `replace(h)` (input not mutated); does not clip h' (out-of-band is penalised through `ρ_i` in §8.1). `F` enters only the WAIT branch (`min(F, f_sat)`).

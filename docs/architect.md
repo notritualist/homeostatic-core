@@ -1,6 +1,6 @@
 # homeostatic-core architecture
 
-Current state: Phase 0, stage 0.9a complete — controller periphery: HeuristicTransition (six active actions, REFUSE->ValueError), ViabilityShield (hard gate: Tier 0->budget->threat->REFUSE, phase as a parameter), FallbackPolicy (no predictor/self_model/controller, threshold from genome), TrustScorer (per-query-type weights {user,internet,model,self_probe}); 31 new tests (181 total). Package version 0.1.0. Stage 0.9b (RuleController + calibration) is next.
+Current state: Phase 0, stage 0.9b complete — controller and calibration: RuleController (compute_F per §8.1 priority weights, argmin expected free energy G(a) per §8.2 with the PE_world bonus extension, separate PE_user/PE_world from external outcomes, epsilon-greedy with epsilon = g7, one-tick tick()), CalibrationTracker (two independent PE_user/PE_world EMA channels against external referents, predictive-goal read-out). Built on 0.9a: HeuristicTransition (shared with the shield), ViabilityShield, FallbackPolicy, TrustScorer. 24 new tests (205 total). Package version 0.1.0. Stage 0.10a (endogenous) is next.
 
 homeostatic-core/
 ├── pyproject.toml                 # Package metadata, setuptools src-layout, pytest
@@ -45,6 +45,8 @@ homeostatic-core/
 │       ├── viability_shield.py    # Hard gate (0.9a): check(h,a,gains,phase) -> ShieldResult
 │       ├── fallback_policy.py     # Predictor-free fallback (0.9a): choose(h) -> Action
 │       ├── trust_scorer.py        # Trust (0.9a): per-query-type weights {user,internet,model,self_probe}, pe_epsilon
+│       ├── controller.py          # RuleController (0.9b): compute_F (§8.1), argmin G(a) with PE_world bonus (§8.2), separate PE, ε-greedy, tick()
+│       ├── calibration.py         # CalibrationTracker (0.9b): independent PE_user/PE_world EMA channels against external referents
 │       ├── configs/
 │       │   ├── genome.yaml        # Core genome: Tier 0/1/2 + ontogeny (verbatim §10.2)
 │       │   ├── interoception_config.yaml  # Sensors (0.6): servers, criticality, type_pattern, fallback
@@ -86,7 +88,9 @@ homeostatic-core/
 │       ├── test_heuristic_transition.py # 11 items: six actions, F-scaling, REFUSE, immutability
 │       ├── test_viability_shield.py     # 9 tests: gate order, budget, threat, REFUSE/phase
 │       ├── test_fallback.py             # 5 tests: wait/query_user, genome-driven thresholds
-│       └── test_trust_scorer.py         # 6 tests: per-query-type, discrete/continuous, clipping
+│       ├── test_trust_scorer.py         # 6 tests: per-query-type, discrete/continuous, clipping
+│       ├── test_controller.py           # 15 tests: F, argmin G(a), ε-greedy, separate PE, PE_world bonus, cost order, tick
+│       └── test_calibration.py          # 9 tests: two channels, convergence, predictive goals, reset, external referent
 └── scripts/
     ├── check_substrate_availability.py  # Substrate pre-flight check (0.6a; manual, not pytest)
     └── monitor_interoception.py         # Live interoception monitor (0.6b, real substrate)

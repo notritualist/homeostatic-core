@@ -95,6 +95,7 @@ tier_1:
     lambda_cost: 0.10
     lambda_affiliation: 0.40
     beta_epistemic: 1.00
+    lambda_pe: 0.50          # бонус за проверку мира при высоком PE_world (§8.2, 0.9b); диапазон [0, 5]
     max_candidates: 10
     tau_confidence: 0.30
     lambda_blend_init: 0.00
