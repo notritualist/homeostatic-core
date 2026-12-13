@@ -1,5 +1,17 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — P1: страж действенности параметров генома
+
+- **проблема:** `test_genome_params_consumed` проверяет лишь присутствие строкового литерала; `b2` читается, но умножается на `r_policy=0.0` → эффекта нет, тест зелёный (ложное «потребление»).
+- **`tests/unit/test_genome_params_effective.py` (новый):** мутационный страж — для каждого Phase-0 **числового** листа ±20% (связанные листья — вместе), фиксированные сценарии (healthy+наблюдения, мягкий PROTECTION по threat, реальный `InteroceptionManager`+`SubstrateSimulator`, бюджет/предсон/сепарация/колеблющийся субстрат), расширенный вектор метрик (TV действий/режимов/валентности; F/sp/threat/сны/confidence; PE-каналы, калибровка, интернализация). `layers.*` — отдельный прямой тест `fast_interval_ms`. Бюджет ≤10с (кэш YAML через `CSafeLoader`, раннее завершение при первом эффекте).
+- **`tests/known_inert.py` (новый):** реестр инертных параметров с классом (A — дефект проводки; B — пробел сценария). Тест xfail(strict=True): починят проводку — XPASS→FAIL (долг-страж).
+- **находка (класс A):** `g2/g3/g4` (`action_precision`/`arousal_gain`/`inhibition_gain`) **не применяются** в рантайме Фазы 0 (§4.3 не подключён) → `b1/b3/c1/S_ref/d1/d2` инертны; плюс мёртвая обвязка `max_candidates`, `pe_calibration_window`, `initial_internet`, `separation_repair_threshold`, `pe_user_smoothing`, `sigma_self/world.{initial,target}_support` (`regulatory_support` не зовётся).
+- **класс B:** `lambda_affiliation` (бонус query_user замаскирован repair-override/тайбрейкером), `micro_sleep_force_delta` (sp_delta у интервала далеко от окна force_delta) — нужен отдельный сценарий.
+- **`genome.yaml`:** `phase_gate` — только `b2 → 1` (награда политик требует контроллера политик, Фаза 1) и `max_candidates → 2` (LLM-пропозер §0.7). `b1/b3/c1/d1/d2` в phase_gate НЕ вносились (§4.3 — Фаза 0).
+- **тесты:** `pytest tests/` → **355 passed, 16 xfailed**; новый файл — **49 passed, 16 xfailed** за ~9.7с.
+- **A4-оговорка:** абляция «заморозка всех gains» PASS засчитан за счёт g1/g5/g6/g7 и не проверяет причинность отдельных осей.
+- **не делалось:** применение g2/g3/g4 и расщепление A4 на A4.1…A4.7 — отдельный этап.
+
 ## 2026-12-13 — P1: chi_contradictions убран из Tier 0 (Фаза 3)
 
 - **проблема:** `chi = |PE_world − PE_user|` писался наблюдательной дугой и при законной асимметрии (user≈0.05, world≈0.95 → chi≈0.90 > 0.80) ложно валил Tier-0 `coherence_ceiling` → PROTECTION + валентность −1.

@@ -81,6 +81,7 @@ homeostatic-core/
 │           └── caregiver_simulator.py  # CaregiverSimulator (0.8): contact/separation/breach
 ├── tests/
 │   ├── __init__.py
+│   ├── known_inert.py                  # реестр инертных к Фазе 0 параметров (класс A/B) + xfail(strict) (P1)
 │   ├── unit/
 │   │   ├── __init__.py
 │   │   ├── test_smoke.py               # Smoke: установка и импорт
@@ -104,7 +105,8 @@ homeostatic-core/
 │   │   ├── test_layers.py               # 12 тестов (0.10b/0.10d): split, store, AST-импорты, coordinator start/stop, coreg в medium-цикле, внешние PE
 │   │   ├── test_artifact_store.py       # 7 тестов (0.10c): save/load/latest/at_version, rollback=новая версия, list, монотонность (live PG)
 │   │   ├── test_daemon.py               # 3 теста (0.10d): Daemon start/stop/is_running guard (без БД, без потоков)
-│   │   └── test_in_memory_store.py      # 9 тестов (0.10d): in-memory store read_at/history/count/pe=None/debug-rollback
+│   │   ├── test_in_memory_store.py      # 9 тестов (0.10d): in-memory store read_at/history/count/pe=None/debug-rollback
+│   │   └── test_genome_params_effective.py # страж действенности (P1): мутационный ±20% тест листьев генома, реестр known_inert (без БД)
 │   ├── integration/
 │   │   ├── __init__.py
 │   │   ├── test_chi_proxy_removal.py    # 3 теста (P1): chi — не прокси Tier 0 — chi=0 до Фазы 3, PE-рассинхрон в metadata, асимметрия каналов без PROTECTION (без БД)

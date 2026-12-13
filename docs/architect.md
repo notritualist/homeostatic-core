@@ -81,6 +81,7 @@ homeostatic-core/
 │           └── caregiver_simulator.py  # CaregiverSimulator (0.8): contact/separation/breach
 ├── tests/
 │   ├── __init__.py
+│   ├── known_inert.py                  # registry of Phase-0 inert params (class A/B) + xfail(strict) (P1)
 │   ├── unit/
 │   │   ├── __init__.py
 │   │   ├── test_smoke.py               # Installation and import smoke test
@@ -104,7 +105,8 @@ homeostatic-core/
 │   │   ├── test_layers.py               # 12 tests (0.10b/0.10d): split, store, AST imports, coordinator start/stop, coreg in medium loop, external PE
 │   │   ├── test_artifact_store.py       # 7 tests (0.10c): save/load/latest/at_version, rollback=new version, list, monotonic (live PG)
 │   │   ├── test_daemon.py               # 3 tests (0.10d): Daemon start/stop/is_running guard (DB-free, no threads)
-│   │   └── test_in_memory_store.py      # 9 tests (0.10d): in-memory store read_at/history/count/pe=None/debug-rollback
+│   │   ├── test_in_memory_store.py      # 9 tests (0.10d): in-memory store read_at/history/count/pe=None/debug-rollback
+│   │   └── test_genome_params_effective.py # efficacy guard (P1): mutation ±20% over genome leaves, known_inert registry (DB-free)
 │   ├── integration/
 │   │   ├── __init__.py
 │   │   ├── test_chi_proxy_removal.py    # 3 tests (P1): chi is not a Tier-0 proxy — chi=0 until Phase 3, PE divergence in metadata, channel asymmetry without PROTECTION (DB-free)

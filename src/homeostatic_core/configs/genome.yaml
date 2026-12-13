@@ -190,6 +190,8 @@ tier_1:
   # Параметр, которого здесь НЕТ, активен на Фазе 0 и ОБЯЗАН читаться runtime-кодом.
   phase_gate:
     # --- Фаза 1: тренировка моделей, yoked-контроль, дубликаты viability ---
+    # b2 (награда политик) требует контроллера политик (R_policy ≠ 0) — Фаза 1.
+    tier_1.gain_coefficients.action_precision.b2: 1
     tier_1.viability.budget_floor: 1
     tier_1.viability.budget_band_min: 1
     tier_1.endogenous.twitch_magnitude: 1
@@ -199,6 +201,8 @@ tier_1:
     tier_1.yoked.alpha: 1
     tier_1.yoked.ratio_target: 1
     # --- Фаза 2: LLM-пропозер, бленд политик, нарратив ---
+    # max_candidates ограничивает набор кандидатов LLM-пропозера (§0.7, |A_t|<=10) — Фаза 2.
+    tier_1.controller.max_candidates: 2
     tier_1.controller.lambda_blend_init: 2
     tier_1.controller.lambda_blend_step_up: 2
     tier_1.controller.lambda_blend_step_down: 2
