@@ -12,8 +12,8 @@ allowed actions, the layer schedule and the raw stability tick counter that
 feeds GainStats.t_stable.
 """
 
-__version__ = "1.0.0"
-__description__ = "Three-mode gate with hysteresis and immediate protection on violation"
+__version__ = "1.1.0"
+__description__ = "Three-mode gate with hysteresis, immediate protection on violation, and restart restore"
 
 import logging
 from typing import TYPE_CHECKING, Iterable
@@ -95,6 +95,32 @@ class ModeSystem:
     def current(self) -> Mode:
         """Возвращает текущий режим без изменения состояния."""
         return self._current
+
+    # ------------------------------------------------------------------
+    # Восстановление состояния (рестарт: продолжение контура, §0.5)
+    # ------------------------------------------------------------------
+    def restore(self, mode: Mode, ticks_in_current: int = 0) -> None:
+        """Устанавливает режим и счётчики БЕЗ вызова ``evaluate`` (§0.5).
+
+        Нужен при рестарте: живой контур продолжается, а не начинается заново.
+        Восстанавливаются ``_current`` (режим последнего тика) и
+        ``_ticks_in_current`` (сколько тиков он длится — для нормализации
+        T_stable в GainStats). ``_counter`` гистерезиса сбрасывается в 0:
+        условие НОВОГО режима ещё не подтверждено, поэтому следующая смена
+        режима потребует полного ``min_dwell_ticks``.
+
+        ``ticks_in_current`` в журнале не персистентен, поэтому по умолчанию 0;
+        это влияет только на нормализацию T_stable первого тика, но НЕ на
+        корректность гистерезиса (тот держится на ``_current``/``_counter``).
+        """
+        self._current = mode
+        self._ticks_in_current = int(ticks_in_current)
+        self._counter = 0
+        logger.debug(
+            "ModeSystem restored: mode=%s ticks_in_current=%s",
+            mode.value,
+            ticks_in_current,
+        )
 
     # ------------------------------------------------------------------
     # Выбор режима

@@ -1,6 +1,6 @@
 # Архитектура homeostatic-core
 
-Текущее состояние: Фаза 0, этап 0.10c завершён — фасад, демон, демо, ArtifactStore. `HomeostaticCore` в `__init__.py` собирает все компоненты (геном→хранилища→общий HeuristicTransition→gains/modes/trust/coreg/valence→интероцепция→щит→контроллер→эндогенная активность→FastLayer/MediumLayer/SlowLayer→LayerCoordinator→Daemon) и даёт публичный API: `observe/tick/fast_tick/sleep_cycle`, `get_state/gains/valence/mode/prediction_errors`, `register_caregiver/notify_contact/notify_separation`, `start/stop`, `export_genome`. `tick(now_ts=None)` = coreg.update→fast.tick→medium.tick (medium сам зовёт controller.tick — без двойного шага gains; medium получает свежий h2 от fast, а не старое h из store). Ленивые импорты внутри `__init__` держат `import homeostatic_core` лёгким; `db_config=None` → лёгкий `_InMemoryStateStore` (без БД). `ArtifactStore` (V011) версионирует производные артефакты; rollback = НОВАЯ версия (max+1) с данными цели, старые строки не удаляются (is_active=FALSE). `Daemon` — обёртка над LayerCoordinator (своих потоков нет). `scripts/run_phase0_demo.py` работает только через фасад. 12 новых тестов (5 фасадных + 7 ArtifactStore), всего 239. Пакет 0.1.0. Этап 0.10d (интеграционные тесты) и 0.10e (7 абляций Фазы 0: A1/A4/A5/A6/A7/A9/A10, §15.1a/§15.4) завершены; всего 293 теста (включая 7 абляций).
+Текущее состояние: Фаза 0, этап 0.10c завершён — фасад, демон, демо, ArtifactStore. `HomeostaticCore` в `__init__.py` собирает все компоненты (геном→хранилища→общий HeuristicTransition→gains/modes/trust/coreg/valence→интероцепция→щит→контроллер→эндогенная активность→FastLayer/MediumLayer/SlowLayer→LayerCoordinator→Daemon) и даёт публичный API: `observe/tick/fast_tick/sleep_cycle`, `get_state/gains/valence/mode/prediction_errors`, `register_caregiver/notify_contact/notify_separation`, `start/stop`, `export_genome`. `tick(now_ts=None)` = coreg.update→fast.tick→medium.tick (medium сам зовёт controller.tick — без двойного шага gains; medium получает свежий h2 от fast, а не старое h из store). Ленивые импорты внутри `__init__` держат `import homeostatic_core` лёгким; `db_config=None` → лёгкий `_InMemoryStateStore` (без БД). `ArtifactStore` (V011) версионирует производные артефакты; rollback = НОВАЯ версия (max+1) с данными цели, старые строки не удаляются (is_active=FALSE). `Daemon` — обёртка над LayerCoordinator (своих потоков нет). `scripts/run_phase0_demo.py` работает только через фасад. 12 новых тестов (5 фасадных + 7 ArtifactStore), всего 239. Пакет 0.1.0. Этап 0.10d (интеграционные тесты) и 0.10e (7 абляций Фазы 0: A1/A4/A5/A6/A7/A9/A10, §15.1a/§15.4) завершены. P0-фикс «рестарт продолжает контур» (§0.5): при наличии записи `HomeostaticCore.__init__` восстанавливает `_tick_counter`, `g_t` (`GainSystem(initial_gains=record.g)`), режим/гистерезис (`ModeSystem.restore`), `_last_F` (`RuleController.restore`), sleep-счётчики medium из `metadata.slept=True` (`MediumLayer.restore_sleep_counters`), каналы ко-регуляции из V007 (`CoregulationManager.restore_from_log`) и `_I` из `metadata.internalization_detail`; в историю при restore ничего не пишется. Всего 303 теста (включая 7 абляций и 7 тестов рестарта).
 
 homeostatic-core/
 ├── pyproject.toml                 # Метаданные пакета, setuptools src-layout, pytest
@@ -29,7 +29,7 @@ homeostatic-core/
 │   │       ├── pg_migration_manager.py  # Журнал HC_V... и применение миграций
 │   │       └── V001..V011.sql           # Схема, комментарии, триггер, pgvector V009
 │   └── homeostatic_core/
-│       ├── __init__.py            # Пакет+фасад (0.10c): HomeostaticCore (сборка компонентов, публичный API), _InMemoryStateStore, типы; ленивые импорты
+│       ├── __init__.py            # Пакет+фасад (0.10c): HomeostaticCore (сборка компонентов, публичный API), _InMemoryStateStore, типы; ленивые импорты; рестарт: restore из журнала (§0.5)
 │       ├── version.py             # Версия ядра 0.1.0 (синхронизирована с pyproject.toml)
 │       ├── types.py               # Типы: Action/Mode/Tier, StateVector h_t, GainVector g_t,
 │       │                          #   Valence, PredictionError, CoreAction, Triplet, ShieldResult, SleepReport
@@ -39,13 +39,13 @@ homeostatic-core/
 │       ├── invariants.py          # Проверки без eval (0.5/0.7): _OPS, check_all, is_viable, band_errors
 │       ├── gains.py               # Система усилений (0.7): 7 целей/шаг (§4.2), применение (§4.3), GainStats
 │       ├── valence.py             # Валентность (0.7): compute() + replay_priority() (§5)
-│       ├── modes.py               # Гейт режимов (0.7): гистерезис, немедленный PROTECTION при нарушении (§6)
-│       ├── coregulation.py        # Ко-регуляция (0.8): каналы, separation/trust, repair, интернализация
+│       ├── modes.py               # Гейт режимов (0.7): гистерезис, немедленный PROTECTION при нарушении (§6), restore(mode, ticks)
+│       ├── coregulation.py        # Ко-регуляция (0.8): каналы, separation/trust, repair, интернализация; restore_from_log/restore_internalization/internalization_detail (рестарт)
 │       ├── predictor.py           # Эвристика переходов (0.9a): HeuristicTransition, predict(h,a,genome,F=0)
 │       ├── viability_shield.py    # Жёсткий гейт (0.9a): check(h,a,gains,phase) → ShieldResult
 │       ├── fallback_policy.py     # Безопасный fallback (0.9a): choose(h) → Action, без predictor/self_model
 │       ├── trust_scorer.py        # Доверие (0.9a): веса по {user,internet,model,self_probe}, pe_epsilon
-│       ├── controller.py          # Контроллер (0.9b/1.1.0): compute_F (§8.1), argmin G(a) с PE_world-бонусом (§8.2), раздельные PE, ε-greedy, tick(), положительное подкрепление (avg_delta_plus из δ⁺)
+│       ├── controller.py          # Контроллер (0.9b/1.1.0): compute_F (§8.1), argmin G(a) с PE_world-бонусом (§8.2), раздельные PE, ε-greedy, tick(), положительное подкрепление (avg_delta_plus из δ⁺), restore(last_F), свойство coreg
 │       ├── calibration.py         # Калибровка (0.9b): два независимых EMA-канала PE_user/PE_world против внешнего референта
 │       ├── endogenous.py          # Эндогенная активность (0.10a/0.10d): триггеры сна (full_sleep_due/micro_sleep_due §8.8), циклы сна, update_sleep_pressure, replay по приоритету (§5), twitches (§4.3), заглушки prune/consolidate/recalibrate
 │       ├── artifact_store.py      # Версии производных артефактов (0.10c, V011): save_version/load_latest/load_at_version/rollback(новая версия, не DELETE)/list_versions
@@ -53,7 +53,7 @@ homeostatic-core/
 │       ├── layers/                # Слои тика (0.10b): разделение §0.6
 │       │   ├── __init__.py        # API слоёв: FastLayer, MediumLayer, SlowLayer, LayerCoordinator
 │       │   ├── fast_layer.py      # FastLayer (0.10b): intero_* + margin + щит, БЕЗ записи в store
-│       │   ├── medium_layer.py    # MediumLayer (0.10b/0.10d): F/gains/valence/mode/sp(накопл.)+gating сна/разгрузка, read+write store
+│       │   ├── medium_layer.py    # MediumLayer (0.10b/0.10d): F/gains/valence/mode/sp(накопл.)+gating сна/разгрузка, read+write store; restore_sleep_counters, internalization_detail в metadata
 │       │   ├── slow_layer.py      # SlowLayer (0.10b/0.10d): зарезервирован под медленные задачи (сон перенесён в medium)
 │       │   └── coordinator.py     # LayerCoordinator (0.10b): 3 daemon-потока, fast_interval_ms(mode)
 │       ├── configs/
@@ -108,7 +108,8 @@ homeostatic-core/
 │   ├── integration/
 │   │   ├── __init__.py
 │   │   ├── test_facade.py               # 6 тестов (0.10c/0.10d): tick/fast_tick/observe фасада, medium-only, h2 от fast, PE без протечек (без БД, моки)
-│   │   └── test_phase0_diad.py          # 12 тестов (0.10d): полный pipeline, separation/repair, gating, PE в БД (1 live PG), предсказательные цели
+│   │   ├── test_phase0_diad.py          # 12 тестов (0.10d): полный pipeline, separation/repair, gating, PE в БД (1 live PG), предсказательные цели
+│   │   └── test_restart.py              # 7 тестов (0.5/P0, live PG): рестарт продолжает tick/g/режим/sleep/ко-регуляцию, без записи в историю
 │   └── ablations/
 │       ├── __init__.py
 │       ├── harness.py                   # 7 абляций Фазы 0 (baseline vs disabled): A1/A4/A5/A6/A7/A9/A10 + run_all()

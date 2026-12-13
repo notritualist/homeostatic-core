@@ -17,8 +17,8 @@ tick-based). Trust changes only on events, never passively with time. StateVecto
 is an immutable snapshot: update() returns a new vector via dataclasses.replace.
 """
 
-__version__ = "1.0.0"
-__description__ = "Co-regulation: trusted channels, separation, repair, internalization"
+__version__ = "1.1.0"
+__description__ = "Co-regulation: trusted channels, separation, repair, internalization, log restore"
 
 import logging
 import math
@@ -45,6 +45,11 @@ DEFAULT_CONFIG_PATH = (
 
 # Три переменные, которые интернализуются (онтогенез §10.2).
 _INTERNALIZATION_VARS = ("sigma_user", "sigma_self", "sigma_world")
+
+# События, означающие, что канал ОТКЛЮЧЁН (is_active=False). Используются при
+# восстановлении канала из журнала V007 при рестарте (§0.5): отдельной колонки
+# is_active в таблице нет, поэтому состояние выводится из строки event.
+_INACTIVE_EVENTS = frozenset({"separation", "rupture"})
 
 
 @dataclass
@@ -316,6 +321,71 @@ class CoregulationManager:
             raise ValueError(f"unknown internalization variable {variable!r}")
         return self._internalization[variable]
 
+    # ------------------------------------------------------------------
+    # Восстановление состояния (рестарт: продолжение контура, §0.5)
+    # ------------------------------------------------------------------
+    def internalization_detail(self) -> dict[str, float]:
+        """Копия пер-переменных индексов I (для metadata рестарта, §0.5)."""
+        return dict(self._internalization)
+
+    def restore_internalization(self, detail: dict[str, float]) -> None:
+        """Восстанавливает пер-переменную I из metadata.internalization_detail.
+
+        ``detail`` — словарь {имя переменной: I}. Неизвестные ключи игнорируются,
+        отсутствующие переменные остаются 0.0 (штатный старт). Значения зажимаются
+        в [0, 1]. В историю ничего не пишем: это восстановление производного
+        прогресса (§8.6), а не новое событие.
+        """
+        for name in _INTERNALIZATION_VARS:
+            if name in detail:
+                self._internalization[name] = min(1.0, max(0.0, float(detail[name])))
+
+    def restore_from_log(self, db) -> None:
+        """Восстанавливает каналы из hc_coregulation_log (V007) при рестарте.
+
+        Берём ПОСЛЕДНЮЮ строку на каждый channel_id (``DISTINCT ON ... ORDER BY
+        id DESC``) и заново собираем ``_ChannelState``:
+
+        - ``trust``/``separation``/``proximity`` — из строки журнала
+          (пер-канальные, их пишет ``log_event``);
+        - ``is_active`` — из ``event``: separation/rupture → False, иначе True
+          (отдельной колонки is_active в V007 нет);
+        - ``reliability`` — колонки нет, берём trust, зажатый в допустимый
+          диапазон (как стартовую надёжность канала);
+        - ``breach_count``/``last_contact_ts`` — не персистентятся → 0.0 / None.
+
+        Пер-переменная интернализация здесь НЕ трогается: она живёт в
+        ``metadata.internalization_detail`` и восстанавливается отдельно через
+        ``restore_internalization``. В историю метод ничего не пишет.
+        """
+        sql = """
+            SELECT DISTINCT ON (channel_id)
+                channel_id, event, proximity, separation, trust
+            FROM homeostatic_core.hc_coregulation_log
+            ORDER BY channel_id, id DESC
+        """
+        with db.connect() as conn:
+            rows = conn.execute(sql).fetchall()
+
+        restored = 0
+        for row in rows:
+            channel_id = str(row[0])
+            event = str(row[1])
+            trust = float(row[4])
+            self._channels[channel_id] = _ChannelState(
+                reliability=min(
+                    self._reliability_max, max(self._reliability_min, trust)
+                ),
+                last_contact_ts=None,
+                is_active=event not in _INACTIVE_EVENTS,
+                breach_count=0.0,
+                trust=trust,
+                separation=float(row[3]),
+                proximity=float(row[2]),
+            )
+            restored += 1
+        logger.info("Co-regulation channels restored from log: %s", restored)
+
     def channel_snapshot(self, channel_id: str) -> TrustedChannel:
         """Публичный 5-полевой снимок канала; breach_count приводится к int."""
         state = self._require(channel_id)
@@ -331,11 +401,23 @@ class CoregulationManager:
     # Журнал (тонкий; тесты 0.8 без БД, интеграция — 0.10c)
     # ------------------------------------------------------------------
     def log_event(self, db, tick: int, channel_id: str, event: str, h: StateVector) -> None:
-        """Пишет событие в hc_coregulation_log (V007).
+        """Пишет событие канала в hc_coregulation_log (V007).
+
+        Значения — ПЕР-КАНАЛЬНЫЕ (proximity/separation/trust ИМЕННО этого
+        канала), а не агрегаты из ``h``: ``restore_from_log`` читает их и должен
+        получить состояние конкретного канала. ``internalization`` пишется как
+        средняя по трём переменным (колонка одна, REAL).
+        ``h`` оставлен в сигнатуре для обратной совместимости, но больше не
+        используется: снимок берётся из живого канала.
 
         V007 не имеет колонки breach_count, поэтому при breach число кодируется
-        в строке ``event`` (например, "breach:3").
+        в строке ``event`` (например, "breach:3"). Колонки is_active тоже нет —
+        состояние выводится из ``event`` при восстановлении (_INACTIVE_EVENTS).
         """
+        state = self._require(channel_id)
+        internalization_mean = sum(self._internalization.values()) / len(
+            self._internalization
+        )
         with db.connect() as conn:
             conn.execute(
                 """
@@ -347,10 +429,10 @@ class CoregulationManager:
                     tick,
                     channel_id,
                     event,
-                    float(h.coreg_proximity),
-                    float(h.coreg_separation),
-                    float(h.coreg_trust),
-                    float(h.coreg_internalization),
+                    float(state.proximity),
+                    float(state.separation),
+                    float(state.trust),
+                    float(internalization_mean),
                 ),
             )
 

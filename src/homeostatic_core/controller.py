@@ -27,8 +27,8 @@ supplied outcomes (principle #22): compute_prediction_errors never derives them
 from h_t.
 """
 
-__version__ = "1.3.0"
-__description__ = "Precision-weighted argmin over expected free energy with PE-aware action preference, trust-scaled w_source and tau_confidence"
+__version__ = "1.4.0"
+__description__ = "Precision-weighted argmin over expected free energy with PE-aware action preference, trust-scaled w_source, tau_confidence and restart restore"
 
 from collections import deque
 import logging
@@ -192,6 +192,16 @@ class RuleController:
         """GainSystem, общий с контуром усилений — только чтение."""
         return self._gains
 
+    @property
+    def coreg(self) -> "CoregulationManager":
+        """CoregulationManager, общий с контуром — только чтение.
+
+        Нужен medium-слою, чтобы взять пер-переменную интернализацию
+        (``internalization_detail``) для metadata рестарта (§0.5). Управление
+        ко-регуляцией остаётся в фасаде; здесь — только read-only доступ.
+        """
+        return self._coreg
+
     # ------------------------------------------------------------------
     # Свободная энергия (§8.1)
     # ------------------------------------------------------------------
@@ -333,6 +343,23 @@ class RuleController:
         """
         self._pe_user = float(pe.pe_user)
         self._pe_world = float(pe.pe_world)
+
+    # ------------------------------------------------------------------
+    # Восстановление состояния (рестарт: продолжение контура, §0.5)
+    # ------------------------------------------------------------------
+    def restore(self, last_F: float) -> None:
+        """Восстанавливает прошлую свободную энергию после рестарта (§0.5).
+
+        ``_last_F`` используется как F_hat в шаге усилений (приближение до
+        появления обучаемого Predictor, Фаза 1). Без восстановления первый тик
+        после рестарта дал бы S_t = |F_t − 0| — «спайк бдительности» (полный F
+        вместо разницы), подняв arousal_gain. Окно δ⁺ (``_delta_plus_window``)
+        сознательно НЕ восстанавливается: это скользящая статистика, а
+        непрерывность самого вектора g обеспечивает
+        ``GainSystem(initial_gains=record.g)``.
+        """
+        self._last_F = float(last_F)
+        logger.debug("RuleController restored: last_F=%.4f", self._last_F)
 
     # ------------------------------------------------------------------
     # Ожидаемая свободная энергия одного действия (§8.2 + расширение 0.9b)

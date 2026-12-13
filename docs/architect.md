@@ -1,6 +1,6 @@
 # homeostatic-core architecture
 
-Current state: Phase 0, stage 0.10c complete — facade, daemon, demo, ArtifactStore. `HomeostaticCore` in `__init__.py` wires every component (genome→stores→shared HeuristicTransition→gains/modes/trust/coreg/valence→interoception→shield→controller→endogenous→FastLayer/MediumLayer/SlowLayer→LayerCoordinator→Daemon) behind a small public API: observe/tick/fast_tick/sleep_cycle, get_state/gains/valence/mode/prediction_errors, register_caregiver/notify_contact/notify_separation, start/stop, export_genome. tick(now_ts=None) = coreg.update→fast.tick→medium.tick (medium calls controller.tick itself — no double gain step; medium receives the fresh h2 from fast, not the stale store h). Lazy imports inside __init__ keep `import homeostatic_core` lightweight; db_config=None → a lightweight _InMemoryStateStore (no DB). ArtifactStore (V011) versions derived artifacts; rollback = a NEW version (max+1) carrying the target data, older rows are never deleted (is_active=FALSE). Daemon wraps LayerCoordinator (owns no threads). scripts/run_phase0_demo.py goes only through the facade. 12 new tests (5 facade + 7 ArtifactStore), 239 total. Package version 0.1.0. Stages 0.10d (integration tests) and 0.10e (7 Phase-0 ablations: A1/A4/A5/A6/A7/A9/A10, §15.1a/§15.4) are done; 293 tests total (incl. 7 ablations).
+Current state: Phase 0, stage 0.10c complete — facade, daemon, demo, ArtifactStore. `HomeostaticCore` in `__init__.py` wires every component (genome→stores→shared HeuristicTransition→gains/modes/trust/coreg/valence→interoception→shield→controller→endogenous→FastLayer/MediumLayer/SlowLayer→LayerCoordinator→Daemon) behind a small public API: observe/tick/fast_tick/sleep_cycle, get_state/gains/valence/mode/prediction_errors, register_caregiver/notify_contact/notify_separation, start/stop, export_genome. tick(now_ts=None) = coreg.update→fast.tick→medium.tick (medium calls controller.tick itself — no double gain step; medium receives the fresh h2 from fast, not the stale store h). Lazy imports inside __init__ keep `import homeostatic_core` lightweight; db_config=None → a lightweight _InMemoryStateStore (no DB). ArtifactStore (V011) versions derived artifacts; rollback = a NEW version (max+1) carrying the target data, older rows are never deleted (is_active=FALSE). Daemon wraps LayerCoordinator (owns no threads). scripts/run_phase0_demo.py goes only through the facade. 12 new tests (5 facade + 7 ArtifactStore), 239 total. Package version 0.1.0. Stages 0.10d (integration tests) and 0.10e (7 Phase-0 ablations: A1/A4/A5/A6/A7/A9/A10, §15.1a/§15.4) are done. P0 fix "restart continues the loop" (§0.5): when a record exists, `HomeostaticCore.__init__` restores `_tick_counter`, `g_t` (`GainSystem(initial_gains=record.g)`), mode/hysteresis (`ModeSystem.restore`), `_last_F` (`RuleController.restore`), medium sleep counters from `metadata.slept=True` (`MediumLayer.restore_sleep_counters`), co-regulation channels from V007 (`CoregulationManager.restore_from_log`) and `_I` from `metadata.internalization_detail`; restore writes nothing to history. 303 tests total (incl. 7 ablations and 7 restart tests).
 
 homeostatic-core/
 ├── pyproject.toml                 # Package metadata, setuptools src-layout, pytest
@@ -29,7 +29,7 @@ homeostatic-core/
 │   │       ├── pg_migration_manager.py  # HC_V... journal + pending migrations
 │   │       └── V001..V011.sql           # Schema, comments, trigger, pgvector V009
 │   └── homeostatic_core/
-│       ├── __init__.py            # Package + facade (0.10c): HomeostaticCore (component wiring, public API), _InMemoryStateStore, types; lazy imports
+│       ├── __init__.py            # Package + facade (0.10c): HomeostaticCore (component wiring, public API), _InMemoryStateStore, types; lazy imports; restart: restore from history (§0.5)
 │       ├── version.py             # Core version 0.1.0 (synced with pyproject.toml)
 │       ├── types.py               # Types: Action/Mode/Tier, StateVector h_t, GainVector g_t,
 │       │                          #   Valence, PredictionError, CoreAction, Triplet, ShieldResult, SleepReport
@@ -39,13 +39,13 @@ homeostatic-core/
 │       ├── invariants.py          # Eval-free checks (0.5/0.7): _OPS, check_all, is_viable, band_errors
 │       ├── gains.py               # Gain system (0.7): 7-gain targets/step (§4.2), application (§4.3), GainStats
 │       ├── valence.py             # Valence (0.7): compute() + replay_priority() (§5)
-│       ├── modes.py               # Mode gate (0.7): hysteresis, immediate PROTECTION on violation, layer_schedule (§6)
-│       ├── coregulation.py        # Co-regulation (0.8): channels, separation/trust, repair, internalization
+│       ├── modes.py               # Mode gate (0.7): hysteresis, immediate PROTECTION on violation, layer_schedule (§6), restore(mode, ticks)
+│       ├── coregulation.py        # Co-regulation (0.8): channels, separation/trust, repair, internalization; restore_from_log/restore_internalization/internalization_detail (restart)
 │       ├── predictor.py           # Action heuristic (0.9a): HeuristicTransition, predict(h,a,genome,F=0)
 │       ├── viability_shield.py    # Hard gate (0.9a): check(h,a,gains,phase) -> ShieldResult
 │       ├── fallback_policy.py     # Predictor-free fallback (0.9a): choose(h) -> Action
 │       ├── trust_scorer.py        # Trust (0.9a): per-query-type weights {user,internet,model,self_probe}, pe_epsilon
-│       ├── controller.py          # RuleController (0.9b/1.1.0): compute_F (§8.1), argmin G(a) with PE_world bonus (§8.2), separate PE, ε-greedy, tick(), positive reinforcement (avg_delta_plus from δ⁺)
+│       ├── controller.py          # RuleController (0.9b/1.1.0): compute_F (§8.1), argmin G(a) with PE_world bonus (§8.2), separate PE, ε-greedy, tick(), positive reinforcement (avg_delta_plus from δ⁺), restore(last_F), coreg property
 │       ├── calibration.py         # CalibrationTracker (0.9b): independent PE_user/PE_world EMA channels against external referents
 │       ├── endogenous.py          # Endogenous activity (0.10a/0.10d): sleep triggers (full_sleep_due/micro_sleep_due §8.8), sleep cycles, update_sleep_pressure, replay by §5 priority, twitches (§4.3), prune/consolidate/recalibrate stubs
 │       ├── artifact_store.py      # Derived-artifact versions (0.10c, V011): save_version/load_latest/load_at_version/rollback(new version, not DELETE)/list_versions
@@ -53,7 +53,7 @@ homeostatic-core/
 │       ├── layers/                # Tick layers (0.10b): §0.6 split
 │       │   ├── __init__.py        # Layer API: FastLayer, MediumLayer, SlowLayer, LayerCoordinator
 │       │   ├── fast_layer.py      # FastLayer (0.10b): intero_* + margin + shield, NO store write
-│       │   ├── medium_layer.py    # MediumLayer (0.10b/0.10d): F/gains/valence/mode/sp(accum)+sleep gate/relief, read+write store
+│       │   ├── medium_layer.py    # MediumLayer (0.10b/0.10d): F/gains/valence/mode/sp(accum)+sleep gate/relief, read+write store; restore_sleep_counters, internalization_detail in metadata
 │       │   ├── slow_layer.py      # SlowLayer (0.10b/0.10d): reserved for slow maintenance (sleep moved to medium)
 │       │   └── coordinator.py     # LayerCoordinator (0.10b): 3 daemon threads, fast_interval_ms(mode)
 │       ├── configs/
@@ -108,7 +108,8 @@ homeostatic-core/
 │   ├── integration/
 │   │   ├── __init__.py
 │   │   ├── test_facade.py               # 6 tests (0.10c/0.10d): facade tick/fast_tick/observe, medium-only, h2 from fast, PE no-leak (DB-free, mocks)
-│   │   └── test_phase0_diad.py          # 12 tests (0.10d): full pipeline, separation/repair, gating, PE recorded (1 live PG), predictive goals
+│   │   ├── test_phase0_diad.py          # 12 tests (0.10d): full pipeline, separation/repair, gating, PE recorded (1 live PG), predictive goals
+│   │   └── test_restart.py              # 7 tests (0.5/P0, live PG): restart continues tick/g/mode/sleep/co-regulation, no history write
 │   └── ablations/
 │       ├── __init__.py
 │       ├── harness.py                   # 7 Phase-0 ablations (baseline vs disabled): A1/A4/A5/A6/A7/A9/A10 + run_all()

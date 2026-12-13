@@ -1,5 +1,16 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — P0: рестарт продолжает контур (§0.5)
+
+- **проблема:** при рестарте `h` восстанавливался, а `_tick_counter=0`, `GainSystem` без `initial_gains`, режим STABILITY, sleep-счётчики/`_last_F`/каналы ко-регуляции терялись — контур «начинал заново» (tick с 1, `S_t = полный F`).
+- **`__init__.py`:** читает `read_full_latest()` до сборки gains (`initial_gains=record.g`); `_restore_from_record` восстанавливает `_tick_counter`, `ModeSystem.restore`, `RuleController.restore(last_F)`, sleep-счётчики medium (`metadata.slept=True`), каналы ко-регуляции (V007) и `_I` (`metadata.internalization_detail`). В историю при restore ничего не пишется.
+- **`modes.py` (1.1.0):** `restore(mode, ticks_in_current=0)` без evaluate. **`coregulation.py` (1.1.0):** `log_event` → пер-канальные значения; `restore_from_log(db)`, `restore_internalization`, `internalization_detail`. **`controller.py` (1.4.0):** `restore(last_F)`, свойство `coreg`. **`medium_layer.py` (1.5.0):** `restore_sleep_counters`, `internalization_detail` в metadata.
+- **спека §0.5:** абзац «Рестарт продолжает контур, а не начинает заново».
+- **тесты:** `tests/integration/test_restart.py` (7, live PG). Проверки: `pytest tests/ -q` → **303 passed**.
+- **отложено:** `trust/calibration/predictor` — Часть 2b (`artifact_store`); `LayerCoordinator._tick` (daemon) и автозапись V007 — follow-up.
+
+
+
 ## 2026-12-13 — P0: провенанс исхода medium-тика (суррогат эвристики)
 
 - **проблема:** §8.3 `h_next = HeuristicTransition.predict(h,a)` — то же предсказание, что в `G(a)`, значит исход ≡ предсказание: `ownership_error ≡ 0`, yoked-критерий Фазы 1.5 тривиален (доказывает структуру данных, не авторство).

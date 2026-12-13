@@ -278,11 +278,22 @@ class HomeostaticCore:
             state_store = _InMemoryStateStore(prod_mode=prod_mode)
             artifact_store = None
 
+        # --- 2b. Рестарт: читаем последнюю запись журнала (§0.5). ---
+        # Живой контур продолжается, а не начинается заново: если на этой БД уже
+        # есть история, восстанавливаем tick/g/режим/sleep/ко-регуляцию из неё.
+        # Читаем ДО сборки GainSystem (нужен initial_gains) и ДО restore-блока.
+        restore_record = state_store.read_full_latest()
+
         # --- 3. Общий HeuristicTransition (принцип #29: один на щит+контроллер). ---
         heuristic = HeuristicTransition()
 
         # --- 4. Модуляция и политика. ---
-        gains = GainSystem(genome)
+        # initial_gains: g_t продолжается с последнего записанного вектора, а не
+        # с дефолтов генома — иначе «разрыв» в усилениях при рестарте.
+        gains = GainSystem(
+            genome,
+            initial_gains=None if restore_record is None else restore_record.g,
+        )
         modes = ModeSystem(genome)
         trust = TrustScorer(genome)
         calibration = CalibrationTracker(genome)
@@ -344,7 +355,6 @@ class HomeostaticCore:
         self._coordinator = coordinator
         self._daemon = daemon
 
-        self._tick_counter = 0
         self._pe = PredictionError(0.0, 0.0)
         self._last_observation: Optional[dict[str, Any]] = None
         # Наблюдательная дуга §8.3 (Фаза 0): kappa_calibration и chi_contradictions
@@ -352,8 +362,6 @@ class HomeostaticCore:
         # ближайшем medium-тике. Шаг EMA — alpha_observation · g1 (§8.3, §4.3):
         # alpha_observation перестаёт быть мёртвым параметром генома.
         self._alpha_observation = float(genome.get_controller_params()["alpha_observation"])
-        self._pending_kappa = 0.0
-        self._pending_chi = 0.0
         # Средняя сигма прошлого тика — сигнал успешной саморегуляции (§8.6):
         # её снижение копит coreg_internalization через advance_internalization.
         self._prev_sigma_mean: Optional[float] = None
@@ -363,6 +371,18 @@ class HomeostaticCore:
             "internet": None,
             "model": None,
         }
+
+        # --- 8. Восстановление контура из журнала при рестарте (§0.5). ---
+        # Живой контур не откатывается и не начинается заново: счётчик тиков,
+        # усиления, режим, прошлая F, sleep-счётчики и ко-регуляция продолжаются
+        # с последней записи. В историю при этом НИЧЕГО не пишем — первая новая
+        # запись будет обычным medium-тиком с tick = record.tick + 1.
+        if restore_record is not None:
+            self._restore_from_record(restore_record)
+        else:
+            self._tick_counter = 0
+            self._pending_kappa = 0.0
+            self._pending_chi = 0.0
 
         logger.info(
             "HomeostaticCore ready (prod_mode=%s, db=%s)",
@@ -377,6 +397,68 @@ class HomeostaticCore:
         """Монотонно увеличивает и возвращает номер тика."""
         self._tick_counter += 1
         return self._tick_counter
+
+    # ------------------------------------------------------------------
+    # Восстановление из журнала (рестарт продолжает контур, §0.5)
+    # ------------------------------------------------------------------
+    def _restore_from_record(self, record: Any) -> None:
+        """Восстанавливает состояние контура из последней записи журнала (§0.5).
+
+        Рестарт ПРОДОЛЖАЕТ контур, а не начинает заново. Переносим счётчик
+        тика, режим и гистерезис, прошлую свободную энергию (F_hat), sleep-
+        счётчики и каналы ко-регуляции. В историю НИЧЕГО не пишем: первая новая
+        запись будет обычным medium-тиком с ``tick = record.tick + 1``.
+        """
+        self._tick_counter = int(record.tick)
+        # Режим и гистерезис: ticks_in_current не персистентен → 0 (влияет лишь
+        # на нормализацию T_stable первого тика, не на выбор режима).
+        self._modes.restore(record.mode, 0)
+        # Прошлая свободная энергия — F_hat шага усилений (§8.1): без неё первый
+        # тик дал бы спайк S_t = полный F и поднял arousal_gain.
+        self._controller.restore(last_F=float(record.F_t))
+        # Sleep-счётчики medium-слоя — из последней записи с metadata.slept=True.
+        last_sleep = self._find_last_sleep_record()
+        if last_sleep is not None:
+            sp_after = float(
+                (last_sleep.metadata or {}).get("sleep_pressure_after", 0.0)
+            )
+            self._medium.restore_sleep_counters(
+                int(record.tick) - int(last_sleep.tick), sp_after
+            )
+        # Каналы ко-регуляции — из hc_coregulation_log (V007). Только при живой
+        # БД: у _InMemoryStateStore нет таблицы V007 (свежий контур без каналов).
+        if self._db is not None:
+            self._coreg.restore_from_log(self._db)
+        # Пер-переменная интернализация — из metadata последней записи.
+        self._coreg.restore_internalization(
+            (record.metadata or {}).get("internalization_detail") or {}
+        )
+        # Наблюдательная дуга §8.3: продолжаем с последних записанных kappa/chi.
+        self._pending_kappa = float(record.h.kappa_calibration)
+        self._pending_chi = float(record.h.chi_contradictions)
+        mode_value = record.mode.value if isinstance(record.mode, Mode) else record.mode
+        logger.info(
+            "HomeostaticCore restored from tick=%s mode=%s (g, F, sleep, coreg)",
+            record.tick,
+            mode_value,
+        )
+
+    def _find_last_sleep_record(self) -> Any:
+        """Ищет последнюю запись истории с ``metadata.slept=True`` (§8.8).
+
+        Интервал micro-sleep — сотни тиков, full sleep — тысячи, поэтому
+        сканируем ограниченное окно (20 × ``micro_sleep_interval_ticks`` из
+        генома). Если записей о сне нет (свежий контур) — возвращаем None,
+        и sleep-счётчики остаются дефолтными ``(0, 0)``.
+        """
+        interval = int(
+            self._genome.get_endogenous_params()["micro_sleep_interval_ticks"]
+        )
+        limit = max(1000, interval * 20)
+        for candidate in self._state_store.history(limit=limit):
+            if (candidate.metadata or {}).get("slept") is True:
+                return candidate
+        return None
 
     # ------------------------------------------------------------------
     # Основной цикл

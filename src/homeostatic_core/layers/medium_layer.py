@@ -44,8 +44,8 @@ changed from sensors/coreg/observe during the tick. On phase 0 the surrogate is
 unfit for the yoked admission (phase 1.5), so those triplets go to train only.
 """
 
-__version__ = "1.4.0"
-__description__ = "Medium layer: consolidation tick, efferent closure, band-entry valence, sleep gating, state append, outcome provenance"
+__version__ = "1.5.0"
+__description__ = "Medium layer: consolidation tick, efferent closure, band-entry valence, sleep gating, state append, outcome provenance, restart restore"
 
 import logging
 from dataclasses import replace
@@ -139,6 +139,43 @@ class MediumLayer:
         # и накопление за интервал (micro_sleep_force_delta).
         self._ticks_since_last_sleep: int = 0
         self._sp_at_last_sleep: float = 0.0
+
+    # ------------------------------------------------------------------
+    # Восстановление состояния (рестарт: продолжение контура, §0.5)
+    # ------------------------------------------------------------------
+    def restore_sleep_counters(
+        self, ticks_since_last_sleep: int, sp_at_last_sleep: float
+    ) -> None:
+        """Восстанавливает sleep-счётчики gating (§8.8) после рестарта.
+
+        ``ticks_since_last_sleep`` — сколько medium-тиков прошло с последнего
+        сна, ``sp_at_last_sleep`` — давление сна сразу после него. Оба берутся
+        из последней записи с ``metadata.slept=True``. Без них интервальный
+        micro-sleep-триггер и дельта накопления ``sp`` обнулялись бы на каждом
+        рестарте (нарушение монотонности для sleep_pressure, §0.5).
+        """
+        self._ticks_since_last_sleep = int(ticks_since_last_sleep)
+        self._sp_at_last_sleep = float(sp_at_last_sleep)
+        logger.debug(
+            "Medium sleep counters restored: ticks_since_last_sleep=%s "
+            "sp_at_last_sleep=%.4f",
+            self._ticks_since_last_sleep,
+            self._sp_at_last_sleep,
+        )
+
+    def _coreg_internalization_detail(self) -> Optional[dict[str, float]]:
+        """Пер-переменная интернализация ко-регуляции для metadata (§0.5).
+
+        Берём у контроллера общий CoregulationManager (public property
+        ``coreg``). У моков/заглушек (например, ``_MockController`` в тестах
+        слоёв) свойства нет — возвращаем None, чтобы metadata просто не
+        содержала поле. Благодаря этому ``_I`` восстанавливается при рестарте
+        без отдельной персистенции производного артефакта.
+        """
+        coreg = getattr(self._controller, "coreg", None)
+        if coreg is None or not hasattr(coreg, "internalization_detail"):
+            return None
+        return coreg.internalization_detail()
 
     # ------------------------------------------------------------------
     # Внешние ошибки предсказания (§0.8, §8.9)
@@ -355,6 +392,10 @@ class MediumLayer:
             "outcome_source": "heuristic_surrogate",
             "efferent_fields": list(_EFFERENT_FIELDS),
             "exogenous_fields": exogenous_fields,
+            # Пер-переменная интернализация ко-регуляции (§0.5): по ней рестарт
+            # восстанавливает _I без отдельной персистенции производного
+            # артефакта. У моков поле None (см. _coreg_internalization_detail).
+            "internalization_detail": self._coreg_internalization_detail(),
             "slept": sleep_report is not None,
         }
         if sleep_report is not None:
