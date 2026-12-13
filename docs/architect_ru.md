@@ -1,6 +1,6 @@
 # Архитектура homeostatic-core
 
-Текущее состояние: Фаза 0, этап 0.6 завершён — интероцепция: драйверы (thermal_zone/nvidia_smi/psutil/disk_await/http_probe/storage_health/process_uptime/instrumented), нормализация, менеджер (агрегация по активному подмножеству, fallback missing≠stale≠skipped, viability_margin §8.7), симулятор и монитор; 24 теста (98 всего, без БД). Пакет 0.1.0; логики контура (gains/modes/valence) пока нет.
+Текущее состояние: Фаза 0, этап 0.7 завершён — gains (7 усилений: цели/шаг/точки применения, обязательный +1 в g1/g2; GainStats), valence (compute + replay_priority), modes (гейт с гистерезисом, немедленный PROTECTION при Tier 0 нарушении, allowed_actions, layer_schedule); 41 новый тест (139 всего). Пакет 0.1.0. Интероцепция (0.6) завершена; контроллер/щит ещё впереди.
 
 homeostatic-core/
 ├── pyproject.toml                 # Метаданные пакета, setuptools src-layout, pytest
@@ -35,8 +35,11 @@ homeostatic-core/
 │       │                          #   Valence, PredictionError, CoreAction, Triplet, ShieldResult, SleepReport
 │       ├── errors.py              # Иерархия исключений: CoreError и наследники
 │       ├── state_store.py         # Append-only история версий h_t/g_t (0.4)
-│       ├── genome_registry.py     # Read-only реестр генома (0.5): три Tier, геттеры, validate()
-│       ├── invariants.py          # Проверка Tier 0 без eval (0.5): _OPS, check_all, is_viable
+│       ├── genome_registry.py     # Read-only реестр генома (0.5/0.7): три Tier, геттеры, get_setpoints(), validate()
+│       ├── invariants.py          # Проверки без eval (0.5/0.7): _OPS, check_all, is_viable, band_errors
+│       ├── gains.py               # Система усилений (0.7): 7 целей/шаг (§4.2), применение (§4.3), GainStats
+│       ├── valence.py             # Валентность (0.7): compute() + replay_priority() (§5)
+│       ├── modes.py               # Гейт режимов (0.7): гистерезис, немедленный PROTECTION при нарушении (§6)
 │       ├── configs/
 │       │   ├── genome.yaml        # Геном ядра: Tier 0/1/2 + ontogeny (дословно §10.2)
 │       │   └── interoception_config.yaml  # Датчики (0.6): servers, criticality, type_pattern, fallback
@@ -68,7 +71,10 @@ homeostatic-core/
 │       ├── test_state_store.py         # 14 живых тестов PostgreSQL: запись/чтение, rollback
 │       ├── test_genome_registry.py     # 30 тестов генома: YAML, Tier 0/2, validate, roundtrip
 │       ├── test_no_bio_names.py        # AST-проверка правила имён (§0.4)
-│       └── test_interoception.py       # 24 item (17 функций + 7 сценариев), без БД
+│       ├── test_interoception.py       # 24 item (17 функций + 7 сценариев), без БД
+│       ├── test_gains.py               # 22 теста: цели, шаг, точки применения, клип
+│       ├── test_valence.py             # 8 тестов: compute + replay priority
+│       └── test_modes.py               # 11 тестов: гистерезис, allowed_actions, schedule
 └── scripts/
     ├── check_substrate_availability.py  # Предполётный чек субстрата (0.6a; ручной, не pytest)
     └── monitor_interoception.py         # Живой монитор интероцепции (0.6b, реальное железо)

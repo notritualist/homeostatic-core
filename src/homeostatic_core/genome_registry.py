@@ -16,7 +16,7 @@ homeostatic_core.hc_genome_registry (V002). The column tier is a technical
 NOT NULL filler for version/generation, not a semantic Tier 0.
 """
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 __description__ = "Read-only three-tier genome registry with explicit validation"
 
 import copy
@@ -857,6 +857,33 @@ class GenomeRegistry:
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise ConfigError(f"invalid setpoint {name!r}") from exc
+
+    def get_setpoints(self) -> list[SetpointSpec]:
+        """Возвращает все полосы сетпоинтов как список ``SetpointSpec``.
+
+        Список нужен свободной функции ``band_errors`` (invariants.py): и
+        GainSystem, и ModeSystem считают ``E_band = sum(ρ_i)`` по всем
+        сетпоинтам из одного источника. Порядок повторяет порядок секции
+        ``tier_1.setpoints`` в YAML.
+        """
+        self.ensure_loaded()
+        setpoints = _as_mapping(
+            self._tier_1().get("setpoints"), "tier_1.setpoints"
+        )
+        specs: list[SetpointSpec] = []
+        for name, entry in setpoints.items():
+            mapping = _as_mapping(entry, f"tier_1.setpoints.{name}")
+            try:
+                specs.append(
+                    SetpointSpec(
+                        name=str(name),
+                        min_val=float(mapping["min"]),
+                        max_val=float(mapping["max"]),
+                    )
+                )
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ConfigError(f"invalid setpoint {name!r}") from exc
+        return specs
 
     def get_invariants(self) -> list[InvariantSpec]:
         """Возвращает список спецификаций инвариантов Tier 0."""

@@ -1,5 +1,14 @@
 # Development Log (Summary)
 
+## 2026-12-13 — Phase 0, Stage 0.7 "Gains, Valence, Modes"
+
+- `gains.py`: `GainSystem`/`GainStats` — 7 targets per §4.2 (g1/g2 with the mandatory +1, g3–g7 without), `step` with tau clipping, §4.3 application points (`apply_to_learning_rate` replaces `apply_to_policy_rate`; the action threshold divides), thin `log`. `GainStats.t_stable` is pre-normalised to [0,1] (raw ticks would saturate inhibition_gain).
+- `valence.py`: `ValenceComputer` — `compute` (§5, −1 override on violation, +0.2 band-entry bonus, deadzone label) and `replay_priority` (`half_life` parameterised).
+- `modes.py`: `ModeSystem` — min_dwell hysteresis, IMMEDIATE PROTECTION on a Tier 0 violation, `allowed_actions ⊆ ACTIVE_ACTIONS` (never REFUSE), `layer_schedule`, `ticks_in_current`.
+- `invariants.py`: `band_errors(h, setpoints)` (rho_i, summed) as the single source of truth for the setpoint band term; `genome_registry.py`: `get_setpoints()`; both bumped to 1.1.0.
+- Tests: 22 + 8 + 11 = 41 (139 total passed), DB-free (genome from YAML).
+- Verifications: `pytest tests/unit/test_gains.py test_valence.py test_modes.py` → 41 passed; `pytest tests/` → 139 passed.
+
 ## 2026-12-13 — Phase 0, Stage 0.6b "Interoception drivers"
 
 - Added drivers in `interoception/drivers/`: base + thermal_zone (type_pattern/fullmatch), nvidia_smi (which/run injection), psutil, disk_await (DELTA between polls), http_probe (endpoint null→missing), storage_health (0.0 stub), process_uptime, instrumented (missing on 0.6b) + `build_default_drivers()` registry.

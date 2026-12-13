@@ -1,6 +1,6 @@
 # homeostatic-core architecture
 
-Current state: Phase 0, stage 0.6 complete — interoception: drivers (thermal_zone/nvidia_smi/psutil/disk_await/http_probe/storage_health/process_uptime/instrumented), normalization, manager (aggregation over the active subset, fallback missing≠stale≠skipped, viability_margin §8.7), simulator and monitor; 24 tests (98 total, DB-free). Package version 0.1.0; no loop logic (gains/modes/valence) yet.
+Current state: Phase 0, stage 0.7 complete — gains (7-gain targets/step/application points with the mandatory +1 on g1/g2; GainStats), valence (compute + replay_priority), modes (hysteresis gate, immediate PROTECTION on a Tier 0 violation, allowed actions, layer schedule); 41 new tests (139 total). Package version 0.1.0. Interoception (0.6) is complete; controller/shield not written yet.
 
 homeostatic-core/
 ├── pyproject.toml                 # Package metadata, setuptools src-layout, pytest
@@ -35,8 +35,11 @@ homeostatic-core/
 │       │                          #   Valence, PredictionError, CoreAction, Triplet, ShieldResult, SleepReport
 │       ├── errors.py              # Exception hierarchy: CoreError and descendants
 │       ├── state_store.py         # Append-only state history h_t/g_t (0.4)
-│       ├── genome_registry.py     # Read-only genome registry (0.5): three tiers, getters, validate()
-│       ├── invariants.py          # Eval-free Tier 0 checks (0.5): _OPS, check_all, is_viable
+│       ├── genome_registry.py     # Read-only genome registry (0.5/0.7): three tiers, getters, get_setpoints(), validate()
+│       ├── invariants.py          # Eval-free checks (0.5/0.7): _OPS, check_all, is_viable, band_errors
+│       ├── gains.py               # Gain system (0.7): 7-gain targets/step (§4.2), application (§4.3), GainStats
+│       ├── valence.py             # Valence (0.7): compute() + replay_priority() (§5)
+│       ├── modes.py               # Mode gate (0.7): hysteresis, immediate PROTECTION on violation, layer_schedule (§6)
 │       ├── configs/
 │       │   ├── genome.yaml        # Core genome: Tier 0/1/2 + ontogeny (verbatim §10.2)
 │       │   └── interoception_config.yaml  # Sensors (0.6): servers, criticality, type_pattern, fallback
@@ -68,7 +71,10 @@ homeostatic-core/
 │       ├── test_state_store.py         # 14 live PostgreSQL tests: write/read, rollback
 │       ├── test_genome_registry.py     # 30 genome tests: YAML, Tier 0/2, validate, roundtrip
 │       ├── test_no_bio_names.py        # AST guard for the naming rule (§0.4)
-│       └── test_interoception.py       # 24 items (17 functions + 7 scenarios), DB-free
+│       ├── test_interoception.py       # 24 items (17 functions + 7 scenarios), DB-free
+│       ├── test_gains.py               # 22 gain tests: targets, step, application points, clipping
+│       ├── test_valence.py             # 8 valence tests: compute + replay priority
+│       └── test_modes.py               # 11 mode tests: hysteresis, allowed actions, schedule
 └── scripts/
     ├── check_substrate_availability.py  # Substrate pre-flight check (0.6a; manual, not pytest)
     └── monitor_interoception.py         # Live interoception monitor (0.6b, real substrate)

@@ -1,5 +1,14 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — Фаза 0, этап 0.7 «Gains, Valence, Modes»
+
+- `gains.py`: `GainSystem`/`GainStats` — 7 целей по §4.2 (g1/g2 с обязательным +1, g3–g7 без), `step` с клипом по tau, точки применения §4.3 (`apply_to_learning_rate` вместо `apply_to_policy_rate`; порог действия — деление), тонкий `log`. `GainStats.t_stable` хранится уже нормализованным в [0,1] (сырые тики насыщали бы inhibition_gain).
+- `valence.py`: `ValenceComputer` — `compute` (§5, override −1 при нарушении, бонус полосы +0.2, метка по deadzone) и `replay_priority` (`half_life` — параметр).
+- `modes.py`: `ModeSystem` — гистерезис min_dwell, НЕМЕДЛЕННЫЙ PROTECTION при Tier 0 нарушении, `allowed_actions ⊆ ACTIVE_ACTIONS` (никогда REFUSE), `layer_schedule`, `ticks_in_current`.
+- `invariants.py`: `band_errors(h, setpoints)` (ρ_i, сумма) — единая точка правды для band-члена; `genome_registry.py`: `get_setpoints()`; обе версии 1.1.0.
+- Тесты: 22 + 8 + 11 = 41 (всего 139 passed), без БД (геном из YAML).
+- Проверки: `pytest tests/unit/test_gains.py test_valence.py test_modes.py` → 41 passed; `pytest tests/` → 139 passed.
+
 ## 2026-12-13 — Фаза 0, этап 0.6b «Драйверы интероцепции»
 
 - Добавлены драйверы `interoception/drivers/`: base + thermal_zone (type_pattern/fullmatch), nvidia_smi (инъекция which/run), psutil, disk_await (ДЕЛЬТА между poll'ами), http_probe (endpoint null→missing), storage_health (заглушка 0.0), process_uptime, instrumented (missing на 0.6b) + реестр `build_default_drivers()`.
