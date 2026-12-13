@@ -1,5 +1,13 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — Фикс: положительное подкрепление (avg_delta_plus из δ⁺)
+
+- **Проблема:** `RuleController.tick` жёстко передавал `avg_delta_plus=0.0, r_policy=0.0`, поэтому `ĝ² = 1 − 0.7·g5`: `action_precision` только падала от угрозы и не росла от успеха; `b1=1.20`, `b2=0.50` не потреблялись.
+- `controller.py` (1.1.0): δ⁺ = max(0, F_{t-1} − F_t) считается в `tick` ДО обновления `_last_F`; среднее по окну 30 тиков (`deque`) подаётся в `GainStats.avg_delta_plus`. `r_policy` остаётся заглушкой до Фазы 1.
+- `gains.py`: докстринги `avg_delta_plus`/модуля обновлены (не заглушка); `compute_targets` не менялся.
+- Тесты: `test_gains` (+`test_action_precision_rises_with_positive_reinforcement`), `test_controller` (+`test_positive_reinforcement_raises_action_precision`). Проверки: `pytest tests -q` → 278 passed.
+
+
 ## 2026-12-13 — Фикс: закрыта эфферентная дуга (группа C больше не заперта в дефолтах)
 
 - **Проблема (рецензия):** группу C (`sigma_self/user/world`, `kappa_calibration`, `sigma_meta`, `chi_contradictions`) и группу E не обновлял никто: fast пишет только `intero_*`/`viability_margin`, `coreg.update` — `coreg_*`, medium — только `sleep_pressure`; эффект действия из `HeuristicTransition.predict` уходил лишь в `metadata.predicted_next`. С дефолтами `sigma`/`kappa` вне полос `E_band≈0.39>0.15` → вечный EXPLORATION, пол F≈1.83, g7≈0.18, ΔF≈0 → NEUTRAL. Действия, выбранные для снижения неопределённости, её не снижали — эфферентная дуга разомкнута («Сизиф»).

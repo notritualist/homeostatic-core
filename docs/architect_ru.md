@@ -45,7 +45,7 @@ homeostatic-core/
 │       ├── viability_shield.py    # Жёсткий гейт (0.9a): check(h,a,gains,phase) → ShieldResult
 │       ├── fallback_policy.py     # Безопасный fallback (0.9a): choose(h) → Action, без predictor/self_model
 │       ├── trust_scorer.py        # Доверие (0.9a): веса по {user,internet,model,self_probe}, pe_epsilon
-│       ├── controller.py          # Контроллер (0.9b): compute_F (§8.1), argmin G(a) с PE_world-бонусом (§8.2), раздельные PE, ε-greedy, tick()
+│       ├── controller.py          # Контроллер (0.9b/1.1.0): compute_F (§8.1), argmin G(a) с PE_world-бонусом (§8.2), раздельные PE, ε-greedy, tick(), положительное подкрепление (avg_delta_plus из δ⁺)
 │       ├── calibration.py         # Калибровка (0.9b): два независимых EMA-канала PE_user/PE_world против внешнего референта
 │       ├── endogenous.py          # Эндогенная активность (0.10a/0.10d): триггеры сна (full_sleep_due/micro_sleep_due §8.8), циклы сна, update_sleep_pressure, replay по приоритету (§5), twitches (§4.3), заглушки prune/consolidate/recalibrate
 │       ├── artifact_store.py      # Версии производных артефактов (0.10c, V011): save_version/load_latest/load_at_version/rollback(новая версия, не DELETE)/list_versions
@@ -90,7 +90,7 @@ homeostatic-core/
 │   │   ├── test_genome_registry.py     # 30 тестов генома: YAML, Tier 0/2, validate, roundtrip
 │   │   ├── test_no_bio_names.py        # AST-проверка правила имён (§0.4)
 │   │   ├── test_interoception.py       # 24 item (17 функций + 7 сценариев), без БД
-│   │   ├── test_gains.py               # 22 теста: цели, шаг, точки применения, клип
+│   │   ├── test_gains.py               # 23 теста: цели, шаг, точки применения, клип, положительное подкрепление
 │   │   ├── test_valence.py             # 8 тестов: compute + replay priority
 │   │   ├── test_modes.py               # 11 тестов: гистерезис, allowed_actions, schedule
 │   │   ├── test_coregulation.py        # 11 тестов: каналы, separation/trust, интернализация
@@ -98,7 +98,7 @@ homeostatic-core/
 │   │   ├── test_viability_shield.py     # 9 тестов: порядок гейта, бюджет, threat, REFUSE/phase
 │   │   ├── test_fallback.py             # 5 тестов: wait/query_user, пороги из генома
 │   │   ├── test_trust_scorer.py         # 6 тестов: per-query-type, дискрет/непрерыв, клип
-│   │   ├── test_controller.py           # 15 тестов: F, argmin G(a), ε-greedy, раздельные PE, PE_world-бонус, порядок C(a), tick
+│   │   ├── test_controller.py           # 17 тестов: F, argmin G(a), ε-greedy, раздельные PE, PE_world-бонус, порядок C(a), tick, положительное подкрепление
 │   │   ├── test_calibration.py          # 9 тестов: два канала, сходимость, предсказательные цели, reset, внешний референт
 │   │   ├── test_endogenous.py           # 14 тестов: sleep_pressure §8.8, триггеры сна, micro/full, replay-порядок, twitches, SleepReport
 │   │   ├── test_layers.py               # 12 тестов (0.10b/0.10d): split, store, AST-импорты, coordinator start/stop, coreg в medium-цикле, внешние PE

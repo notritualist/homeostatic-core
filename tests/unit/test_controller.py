@@ -3,14 +3,15 @@ tests/unit/test_controller.py
 
 Unit tests for the Phase 0.9b RuleController, DB-free.
 
-Fifteen tests cover: free energy F (§8.1 priority weights, in-band zero),
+Seventeen tests cover: free energy F (§8.1 priority weights, in-band zero),
 argmin G(a) choice (QUERY_USER on high sigma_user, WAIT in band, contact repair
 via the affiliation term, PROTECTION candidate restriction), the ε-greedy
 exploration branch (g7), REFUSE never becoming a candidate, the PE-user /
 PE-world computation from external outcomes (§8.9), the phase-0.9b PE_world
 bonus that prefers CALL_MODEL over QUERY_USER, the shared HeuristicTransition
 with the shield (principle #29), the C(a) cost ordering between all six active
-actions, and the one-tick contract of tick().
+actions, the one-tick contract of tick(), and positive reinforcement (a drop in
+F raises action_precision through avg_delta_plus).
 """
 
 import pytest
@@ -315,5 +316,22 @@ def test_tick_updates_gains(genome):
     g_before = controller.gains.get_all()
     _, g_next, _, _ = controller.tick(_in_band_state(intero_cpu_temp=0.95))
     assert g_next.threat_gain > g_before.threat_gain
+
+
+def test_positive_reinforcement_raises_action_precision(genome):
+    """Падение F (успех) поднимает g2 через avg_delta_plus; заглушка 0.0 — нет.
+
+    Тик 1: дефолтное h (F≈0.23, вне полос). Тик 2: h в полосе (F=0) → между
+    тиками δ⁺ = F1 − F2 > 0. Среднее по окну уходит в ĝ², и action_precision
+    растёт. До фикса (avg_delta_plus захардкожен 0.0) g2 оставался бы на 1.0.
+    """
+    controller = _make_controller(genome)
+    # Тик 1: F вычисляется из дефолтного состояния (≈0.23); _last_F = F1.
+    _, g1, _, f1 = controller.tick(StateVector())
+    # Тик 2: всё в полосе → F=0; δ⁺ = max(0, f1 − 0) = f1 > 0.
+    _, g2, _, f2 = controller.tick(_in_band_state())
+    assert f2 < f1
+    # Успех (снижение F) даёт положительное подкрепление → g2 растёт, не падает.
+    assert g2.action_precision > g1.action_precision
 
 

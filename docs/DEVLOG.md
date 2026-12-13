@@ -1,5 +1,13 @@
 # Development Log (Summary)
 
+## 2026-12-13 — Fix: positive reinforcement via avg_delta_plus (δ⁺ from F history)
+
+- **Problem:** `RuleController.tick` hard-coded `avg_delta_plus=0.0, r_policy=0.0`, so `ĝ² = 1 − 0.7·g5`: `action_precision` only dropped with threat and never grew on success; `b1=1.20, b2=0.50` were never consumed.
+- `controller.py` (1.1.0): δ⁺ = max(0, F_{t-1} − F_t) is computed in `tick` before `_last_F` is updated; a 30-tick window average (`deque`) feeds `GainStats.avg_delta_plus`. `r_policy` stays a 0.0 stub until Phase 1.
+- `gains.py`: `avg_delta_plus`/module docstrings updated (no longer a stub); `compute_targets` unchanged.
+- Tests: `test_gains` (+`test_action_precision_rises_with_positive_reinforcement`), `test_controller` (+`test_positive_reinforcement_raises_action_precision`). Checks: `pytest tests -q` → 278 passed.
+
+
 ## 2026-12-13 — Fix: efferent arc closed (group C no longer frozen at defaults)
 
 - **Problem (review):** group C (`sigma_self/user/world`, `kappa_calibration`, `sigma_meta`, `chi_contradictions`) and group E were written by nobody: fast writes only `intero_*`/`viability_margin`, `coreg.update` writes `coreg_*`, medium only `sleep_pressure`; the action effect from `HeuristicTransition.predict` went only into `metadata.predicted_next`. With `sigma`/`kappa` defaults out of band `E_band≈0.39>0.15` → permanent EXPLORATION, F floor≈1.83, g7≈0.18, ΔF≈0 → NEUTRAL. Actions chosen to reduce uncertainty never reduced it — the efferent arc was open ("Sisyphus").

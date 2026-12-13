@@ -4,10 +4,11 @@ tests/unit/test_gains.py
 Unit tests for the Phase 0.7 gain system (GainSystem / GainStats), DB-free.
 
 The genome is loaded once from configs/genome.yaml (no live PostgreSQL).
-22 tests cover the §4.2 targets (including the mandatory +1 on g1 and g2 and
-the action_precision_stays_at_one guard), the §4.3 application points
-(observation weight, action threshold division, learning-rate arousal spike,
-fast interval, epsilon, twitch count) and clipping in step().
+23 tests cover the §4.2 targets (including the mandatory +1 on g1 and g2,
+the action_precision_stays_at_one guard and the positive-reinforcement term
+b1·avg_delta_plus), the §4.3 application points (observation weight, action
+threshold division, learning-rate arousal spike, fast interval, epsilon,
+twitch count) and clipping in step().
 """
 
 import pytest
@@ -162,6 +163,22 @@ def test_action_precision_stays_at_one_without_threat(genome):
     system = GainSystem(genome, initial_gains=GainVector(threat_gain=0.0))
     targets = system.compute_targets(StateVector(), 0.0, 0.0, GainStats())
     assert targets.action_precision == pytest.approx(1.0)
+
+
+def test_action_precision_rises_with_positive_reinforcement(genome):
+    """avg_delta_plus>0 РАСТИТ g2_target (b1·avg_delta_plus), а не только g5 снижает.
+
+    Положительное подкрепление: успех (δ⁺) должен поднимать action_precision.
+    При g5=0, avg_delta_plus=0.5 → g2_target = 1 + 1.2·0.5 = 1.6.
+    """
+    system = GainSystem(genome, initial_gains=GainVector(threat_gain=0.0))
+    base = system.compute_targets(StateVector(), 0.0, 0.0, GainStats())
+    reinforced = system.compute_targets(
+        StateVector(), 0.0, 0.0, GainStats(avg_delta_plus=0.5)
+    )
+    assert base.action_precision == pytest.approx(1.0)
+    assert reinforced.action_precision == pytest.approx(1.6)
+    assert reinforced.action_precision > base.action_precision
 
 
 def test_inhibition_rises_in_stability(genome):

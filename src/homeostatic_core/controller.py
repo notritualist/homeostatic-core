@@ -27,9 +27,10 @@ supplied outcomes (principle #22): compute_prediction_errors never derives them
 from h_t.
 """
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 __description__ = "Precision-weighted argmin over expected free energy with PE-aware action preference"
 
+from collections import deque
 import logging
 import random
 from typing import TYPE_CHECKING, Mapping, Optional
@@ -80,6 +81,11 @@ _ACTION_COST = {
 # (расширение §8.2, этап 0.9b). Обращение к модели или в сеть уточняет мир
 # вместо того, чтобы снова спрашивать уже понятного пользователя.
 _WORLD_CHECKING_ACTIONS = frozenset({Action.CALL_MODEL, Action.CALL_INTERNET})
+
+# Окно усреднения δ⁺ = max(0, F_{t-1} − F_t) — положительного снижения
+# свободной энергии (успех действия). 30 medium-тиков ≈ 1 мин — тот же горизонт,
+# что используется для нормализации T_stable (min_dwell·10).
+_DELTA_PLUS_WINDOW = 30
 
 
 def _priority_group_for(field_name: str) -> str:
@@ -160,6 +166,9 @@ class RuleController:
         self._pe_world = 0.0
         # Прошлое значение F — приближение F_hat до появления Predictor (Фаза 1).
         self._last_F = 0.0
+        # Окно последних δ⁺ для положительного подкрепления ĝ² (§4.2):
+        # среднее по окну подаётся в GainStats.avg_delta_plus.
+        self._delta_plus_window: deque[float] = deque(maxlen=_DELTA_PLUS_WINDOW)
 
     # ------------------------------------------------------------------
     # Свойства (только чтение)
@@ -419,7 +428,9 @@ class RuleController:
         3. F текущего состояния ``compute_F``;
         4. действие ``choose`` в этом режиме;
         5. шаг усилений ``gains.step`` — F_hat здесь приближён прошлым F
-           (``self._last_F``): точный Predictor появится в Фазе 1.
+           (``self._last_F``): точный Predictor появится в Фазе 1. Перед шагом
+           считается δ⁺ = max(0, F_prev − F_t), его среднее по окну идёт в
+           ``GainStats.avg_delta_plus`` (положительное подкрепление ĝ²).
         """
         g_cur = self._gains.get_all()
         violations = self._genome.check_invariants(h)
@@ -430,7 +441,17 @@ class RuleController:
         # T_stable — нормализованное число тиков без смены режима (как в GainSystem).
         denom = max(1, self._min_dwell * 10)
         t_stable = min(1.0, self._modes.ticks_in_current / denom)
-        stats = GainStats(t_stable=t_stable, avg_delta_plus=0.0, r_policy=0.0)
+        # δ⁺ = max(0, F_{t-1} − F_t): положительное снижение свободной энергии —
+        # признак успеха действия (аналог дофаминового подкрепления §4.2). Считаем
+        # ДО обновления _last_F, чтобы он оставался F_{t-1}. Среднее по окну
+        # подаём в ĝ²: успех РАСТИТ action_precision, угроза — снижает (b3·g5).
+        delta_plus = max(0.0, self._last_F - free_energy)
+        self._delta_plus_window.append(delta_plus)
+        avg_delta_plus = sum(self._delta_plus_window) / len(self._delta_plus_window)
+        # r_policy (b2) остаётся заглушкой 0.0 до контроллера политик (Фаза 1).
+        stats = GainStats(
+            t_stable=t_stable, avg_delta_plus=avg_delta_plus, r_policy=0.0
+        )
         # F_hat = прошлое F — приближение до появления trainable Predictor.
         g_next = self._gains.step(h, free_energy, self._last_F, stats)
         self._last_F = free_energy

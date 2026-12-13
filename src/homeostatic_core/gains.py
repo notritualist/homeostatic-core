@@ -14,9 +14,10 @@ appear only in Russian comments (name rule §0.4). The system is stateful: it
 keeps g_t between ticks, exactly like the loop it modulates.
 
 Statistics that cannot be derived inside the gain system (T_stable from
-ModeSystem, future avg_delta_plus and R_policy from the controller) are passed
-in as GainStats. Surprise S_t, expected uncertainty avg_sigma and band error
-E_band are computed here from h, F_t, F_hat and the genome.
+ModeSystem, avg_delta_plus and R_policy from the controller) are passed in as
+GainStats. Surprise S_t, expected uncertainty avg_sigma and band error E_band
+are computed here from h, F_t, F_hat and the genome. R_policy stays a 0.0 stub
+until the policy controller (Phase 1); avg_delta_plus is real (δ⁺ history).
 """
 
 __version__ = "1.0.0"
@@ -53,9 +54,10 @@ class GainStats:
       ``min(1.0, ticks_in_current / (min_dwell_ticks * 10))``. На 0.7 это
       окно 30 тиков (~1 мин medium-тиков). Храним уже нормализованную
       величину: сырой счётчик насыщал бы inhibition_gain за 3 тика;
-    - ``avg_delta_plus`` — средний положительный prediction error. Заглушка
-      до 0.9 (реальный контроллер политик);
-    - ``r_policy`` — награда политик. Заглушка до 0.9.
+    - ``avg_delta_plus`` — среднее по окну положительное снижение свободной
+      энергии δ⁺ = max(0, F_{t-1} − F_t): признак успеха действия. Считает
+      контроллер (RuleController.tick) из истории F и передаёт сюда;
+    - ``r_policy`` — награда политик. Заглушка до Фазы 1 (контроллер политик).
 
     Surprise S_t, avg_sigma и E_band считаются внутри compute_targets,
     поэтому в GainStats их нет.

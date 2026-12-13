@@ -45,7 +45,7 @@ homeostatic-core/
 │       ├── viability_shield.py    # Hard gate (0.9a): check(h,a,gains,phase) -> ShieldResult
 │       ├── fallback_policy.py     # Predictor-free fallback (0.9a): choose(h) -> Action
 │       ├── trust_scorer.py        # Trust (0.9a): per-query-type weights {user,internet,model,self_probe}, pe_epsilon
-│       ├── controller.py          # RuleController (0.9b): compute_F (§8.1), argmin G(a) with PE_world bonus (§8.2), separate PE, ε-greedy, tick()
+│       ├── controller.py          # RuleController (0.9b/1.1.0): compute_F (§8.1), argmin G(a) with PE_world bonus (§8.2), separate PE, ε-greedy, tick(), positive reinforcement (avg_delta_plus from δ⁺)
 │       ├── calibration.py         # CalibrationTracker (0.9b): independent PE_user/PE_world EMA channels against external referents
 │       ├── endogenous.py          # Endogenous activity (0.10a/0.10d): sleep triggers (full_sleep_due/micro_sleep_due §8.8), sleep cycles, update_sleep_pressure, replay by §5 priority, twitches (§4.3), prune/consolidate/recalibrate stubs
 │       ├── artifact_store.py      # Derived-artifact versions (0.10c, V011): save_version/load_latest/load_at_version/rollback(new version, not DELETE)/list_versions
@@ -90,7 +90,7 @@ homeostatic-core/
 │   │   ├── test_genome_registry.py     # 30 genome tests: YAML, Tier 0/2, validate, roundtrip
 │   │   ├── test_no_bio_names.py        # AST guard for the naming rule (§0.4)
 │   │   ├── test_interoception.py       # 24 items (17 functions + 7 scenarios), DB-free
-│   │   ├── test_gains.py               # 22 gain tests: targets, step, application points, clipping
+│   │   ├── test_gains.py               # 23 gain tests: targets, step, application points, clipping, positive reinforcement
 │   │   ├── test_valence.py             # 8 valence tests: compute + replay priority
 │   │   ├── test_modes.py               # 11 mode tests: hysteresis, allowed actions, schedule
 │   │   ├── test_coregulation.py        # 11 tests: channels, separation/trust, internalization
@@ -98,7 +98,7 @@ homeostatic-core/
 │   │   ├── test_viability_shield.py     # 9 tests: gate order, budget, threat, REFUSE/phase
 │   │   ├── test_fallback.py             # 5 tests: wait/query_user, genome-driven thresholds
 │   │   ├── test_trust_scorer.py         # 6 tests: per-query-type, discrete/continuous, clipping
-│   │   ├── test_controller.py           # 15 tests: F, argmin G(a), ε-greedy, separate PE, PE_world bonus, cost order, tick
+│   │   ├── test_controller.py           # 17 tests: F, argmin G(a), ε-greedy, separate PE, PE_world bonus, cost order, tick, positive reinforcement
 │   │   ├── test_calibration.py          # 9 tests: two channels, convergence, predictive goals, reset, external referent
 │   │   ├── test_endogenous.py           # 14 tests: sleep_pressure §8.8, sleep triggers, micro/full, replay order, twitches, SleepReport
 │   │   ├── test_layers.py               # 12 tests (0.10b/0.10d): split, store, AST imports, coordinator start/stop, coreg in medium loop, external PE
