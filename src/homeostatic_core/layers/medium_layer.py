@@ -10,7 +10,18 @@ valence history (F_prev, margin_prev), and runs the full cycle:
 
     controller.tick -> gains.step, mode, action, F_t
     -> valence (§5) -> shield -> sleep_pressure accumulation (§8.8, n_replayed=0)
+    -> sleep gate (§8.8: full by sleep_pressure_trigger, micro by
+    micro_sleep_pressure_trigger or micro_sleep_interval_ticks +
+    micro_sleep_force_delta) -> relief when the gate fires
     -> append a new state version.
+
+The medium tick is the natural place for the sleep gate: it already counts
+medium ticks, updates sleep_pressure and knows the current mode, so the
+interval is measured in medium ticks (2 s) instead of wall-clock seconds.
+A fired sleep cycle relieves sleep_pressure with the same §8.8 formula
+(n_replayed > 0); the chosen cycle is recorded in the version metadata
+(slept / sleep_mode / sleep_replayed / sleep_twitches / sp before-after),
+so sleeps stay auditable through the append-only history alone.
 
 It writes F_t, valence, gains, mode and sleep_pressure to the state store exactly
 per §0.6, and returns the chosen action. The chosen action and its provenance —
@@ -24,8 +35,8 @@ dedicated record_prediction_errors entry point; on phase 0.10b they default to
 (0.0, 0.0), never None.
 """
 
-__version__ = "1.0.0"
-__description__ = "Medium layer: full consolidation tick and state append"
+__version__ = "1.1.0"
+__description__ = "Medium layer: consolidation tick, sleep gating and state append"
 
 import logging
 from dataclasses import replace
@@ -34,7 +45,9 @@ from typing import TYPE_CHECKING, Mapping, Optional
 from homeostatic_core.types import (
     Action,
     CoreAction,
+    Mode,
     PredictionError,
+    SleepReport,
     StateVector,
 )
 
@@ -55,7 +68,8 @@ class MediumLayer:
     """Средний слой: полный цикл консолидации на тике 2 с (§0.6).
 
     Здесь сходятся все производные величины: свободная энергия F_t, шаг
-    усилений g_t, валентность, режим, выбор действия и накопление давления сна.
+    усилений g_t, валентность, режим, выбор действия, накопление давления сна
+    и gating цикла сна по триггерам §8.8 (medium-тик сам решает, пора ли спать).
     Слой читает из ``state_store`` предыдущую срединную запись (для истории
     валентности) и дописывает новую версию состояния.
 
@@ -63,7 +77,8 @@ class MediumLayer:
     ``(действие, g_t, режим, F_t)`` и уже делает шаг усилений.
     ``valence`` — ValenceComputer: тег валентности по изменению F и margin.
     ``shield`` — ViabilityShield: жёсткий гейт перед «исполнением» действия.
-    ``endogenous`` — EndogenousActivity: единая формула sleep_pressure (§8.8).
+    ``endogenous`` — EndogenousActivity: формула sleep_pressure и предикаты
+    триггеров сна (§8.8).
     ``state_store`` — append-only журнал версий (read + write).
     ``genome`` — read-only геном (проверка инвариантов для override валентности).
     """
@@ -84,6 +99,8 @@ class MediumLayer:
         всегда получает валидный объект ``PredictionError``, а не ``None``.
         ``_last_h`` — последний записанный вектор; нужен, чтобы
         ``record_prediction_errors`` мог передать его контроллеру.
+        ``_ticks_since_last_sleep``/``_sp_at_last_sleep`` — состояние gating
+        сна (§8.8): medium-тик сам решает, пора ли спать, а не slow-поток.
         """
         self._controller = controller
         self._valence = valence
@@ -94,6 +111,13 @@ class MediumLayer:
 
         self._pe: PredictionError = PredictionError()
         self._last_h: Optional[StateVector] = None
+        # Состояние gating сна (§8.8). Счётчик ведётся в medium-тиках:
+        # `_ticks_since_last_sleep` — сколько medium-тиков прошло с последнего
+        # сна, `_sp_at_last_sleep` — давление сна сразу после прошлого сна.
+        # Эта пара позволяет измерить интервал (micro_sleep_interval_ticks)
+        # и накопление за интервал (micro_sleep_force_delta).
+        self._ticks_since_last_sleep: int = 0
+        self._sp_at_last_sleep: float = 0.0
 
     # ------------------------------------------------------------------
     # Внешние ошибки предсказания (§0.8, §8.9)
@@ -144,10 +168,14 @@ class MediumLayer:
         3. валентность §5 (override −1 при нарушении Tier 0);
         4. щит: при блокировке подставляем безопасное действие;
         5. накопление sleep_pressure §8.8 с n_replayed=0;
-        6. предсказать h_next общего перехода контроллера для исполняемого
+        6. gating сна §8.8: full — по sleep_pressure_trigger, micro — по
+           micro_sleep_pressure_trigger ИЛИ (micro_sleep_interval_ticks +
+           micro_sleep_force_delta); при срабатывании — разгрузка sp;
+        7. предсказать h_next общего перехода контроллера для исполняемого
            действия (после щита) — то же значение, что участвовало в G(a);
-        7. записать новую версию состояния (F_t/valence/gains/sp/mode/PE) с
-           metadata (action/source/shield_blocked/was_explore/predicted_next).
+        8. записать новую версию состояния (F_t/valence/gains/sp/mode/PE) с
+           metadata (action/source/shield_blocked/was_explore/predicted_next +
+           поля сна, если он произошёл).
         """
         # 1) Предыдущая запись — для истории валентности (F_prev, margin_prev).
         record = self._state_store.read_full_latest()
@@ -205,6 +233,24 @@ class MediumLayer:
         # 6) Обновляем sleep_pressure В h ДО записи (иначе в журнал уйдёт старое).
         h2 = replace(h, sleep_pressure=sp)
 
+        # 6b) Gating сна (§8.8). Medium-тик сам считает medium-тики с прошлого
+        #     сна и решает, пора ли спать. Full — по абсолютному порогу sp,
+        #     micro — по форс-порогу ИЛИ по интервалу + накопленной дельте.
+        #     Если сон сработал, разгружаем sp той же формулой (n_replayed > 0)
+        #     и пишем разгруженное значение в ЭТУ же версию состояния: сон —
+        #     событие medium-тика, а не отдельного 600-секундного таймера.
+        self._ticks_since_last_sleep += 1
+        sp_delta_since_last = sp - self._sp_at_last_sleep
+        sleep_report = self._maybe_sleep(sp, mode, sp_delta_since_last)
+        sp_after = sp
+        if sleep_report is not None:
+            sp_after = self._endogenous.update_sleep_pressure(
+                sp, f_t, 0.0, int(sleep_report.replayed)
+            )
+            h2 = replace(h2, sleep_pressure=sp_after)
+            self._ticks_since_last_sleep = 0
+            self._sp_at_last_sleep = sp_after
+
         # 7) Предсказание следующего состояния для ИСПОЛНЯЕМОГО действия (после
         #    щита). Используем общий эвристический переход контроллера (принцип
         #    #29) и тот же вход h и F_t, что были при выборе действия. Так
@@ -218,13 +264,23 @@ class MediumLayer:
         #    Благодаря им триплет (h_t, action, predicted_next, was_explore)
         #    восстанавливается из журнала версий V001 без training_log (V004):
         #    h_t — это h_vector записи, h_next — h_vector следующей версии.
+        #    Поля slept/sleep_* делают цикл сна аудируемым по истории: если
+        #    сон сработал в этом тике, в metadata есть режим, число replay,
+        #    twitches и давление сна до/после разгрузки.
         metadata = {
             "action": action.action_type.value,
             "source": action.source,
             "shield_blocked": shield_result.blocked,
             "was_explore": action.was_explore,
             "predicted_next": h_pred.to_dict(),
+            "slept": sleep_report is not None,
         }
+        if sleep_report is not None:
+            metadata["sleep_mode"] = sleep_report.mode.value
+            metadata["sleep_replayed"] = int(sleep_report.replayed)
+            metadata["sleep_twitches"] = int(sleep_report.twitches)
+            metadata["sleep_pressure_before"] = float(sp)
+            metadata["sleep_pressure_after"] = float(sp_after)
 
         # Записываем версию состояния. pe всегда объект (не None).
         self._state_store.write(
@@ -241,15 +297,42 @@ class MediumLayer:
 
         self._last_h = h2
         logger.debug(
-            "medium tick=%s mode=%s F=%.4f valence=%.3f sp=%.4f action=%s",
+            "medium tick=%s mode=%s F=%.4f valence=%.3f sp=%.4f->%.4f slept=%s action=%s",
             tick,
             mode.value,
             f_t,
             valence.scalar,
             sp,
+            sp_after,
+            sleep_report is not None,
             action.action_type.value,
         )
         return action
+
+    def _maybe_sleep(
+        self,
+        sp: float,
+        mode: Mode,
+        sp_delta_since_last: float,
+    ) -> Optional[SleepReport]:
+        """Решает, пора ли спать, и выполняет цикл сна (§8.8).
+
+        В PROTECTION вызывается ``micro_sleep_due`` (форс-порог давления ИЛИ
+        плановый интервал + накопленная дельта), в остальных режимах —
+        ``full_sleep_due`` (абсолютный порог ``sleep_pressure_trigger``).
+        Возвращает ``SleepReport`` выполненного цикла или ``None``, если сон
+        не нужен. Разгрузку sp делает вызывающий ``tick`` той же формулой
+        ``update_sleep_pressure`` с ``n_replayed = report.replayed``.
+        """
+        if mode == Mode.PROTECTION:
+            due = self._endogenous.micro_sleep_due(
+                sp, self._ticks_since_last_sleep, sp_delta_since_last
+            )
+        else:
+            due = self._endogenous.full_sleep_due(sp)
+        if not due:
+            return None
+        return self._endogenous.sleep_cycle(mode)
 
 
 __all__ = ["MediumLayer"]

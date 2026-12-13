@@ -18,7 +18,7 @@ a bare import pulls only ``types`` and ``version``.
 
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Optional
 
@@ -374,8 +374,65 @@ class HomeostaticCore:
         return result
 
     def sleep_cycle(self) -> SleepReport:
-        """Один цикл сна (§8.8): slow-слой в текущем режиме."""
-        return self._slow.tick(self.get_mode(), self._next_tick())
+        """Принудительный цикл сна (§8.8): сон + разгрузка sleep_pressure + запись.
+
+        Автономный (daemon) режим запускает сон по триггерам внутри
+        medium-слоя: full — по ``sleep_pressure_trigger``, micro — по
+        ``micro_sleep_pressure_trigger`` или (``micro_sleep_interval_ticks`` +
+        ``micro_sleep_force_delta``). Этот метод — ЯВНЫЙ ручной вызов «спать
+        сейчас»: он не подчиняется gating, всегда выполняет цикл сна в текущем
+        режиме, разгружает давление сна на число воспроизведённых эпизодов и
+        пишет отдельную версию состояния ``event_type="sleep"``. Возвращает
+        отчёт с заполненными ``sleep_pressure_before/after``.
+        """
+        record = self._state_store.read_full_latest()
+        if record is not None:
+            h = record.h
+            f_t = float(record.F_t)
+            gains = record.g
+            valence = record.valence
+            pe = record.pe
+            mode = record.mode
+        else:
+            h = StateVector()
+            f_t = 0.0
+            gains = GainVector()
+            valence = Valence(0.0, ValenceLabel.NEUTRAL)
+            pe = PredictionError(0.0, 0.0)
+            mode = self._modes.current()
+
+        sp_before = float(h.sleep_pressure)
+        report = self._endogenous.sleep_cycle(mode)
+        sp_after = self._endogenous.update_sleep_pressure(
+            sp_before, f_t, 0.0, int(report.replayed)
+        )
+        report = replace(
+            report,
+            sleep_pressure_before=sp_before,
+            sleep_pressure_after=sp_after,
+        )
+        # Отдельная sleep-версия: сон — эндогенное событие, оно не смешивается
+        # с medium-версией (триплет h_t/action/predicted_next остаётся чистым).
+        h2 = replace(h, sleep_pressure=sp_after)
+        self._state_store.write(
+            self._next_tick(),
+            h2,
+            gains,
+            f_t,
+            valence,
+            mode,
+            pe,
+            "sleep",
+            metadata={
+                "source": "manual",
+                "mode": mode.value,
+                "replayed": int(report.replayed),
+                "twitches": int(report.twitches),
+                "sleep_pressure_before": sp_before,
+                "sleep_pressure_after": sp_after,
+            },
+        )
+        return report
 
     # ------------------------------------------------------------------
     # Чтение состояния (последняя консолидированная medium/slow-версия)

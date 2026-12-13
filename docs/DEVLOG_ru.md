@@ -1,5 +1,16 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — Фикс: сон по триггерам sleep_pressure, а не по таймеру slow-слоя
+
+- **Проблема:** четыре триггера §8.8 (`sleep_pressure_trigger`, `micro_sleep_pressure_trigger`, `micro_sleep_interval_ticks`, `micro_sleep_force_delta`) объявлены в геноме, но не читались, а slow-слой безусловно звал `sleep_cycle` каждые 600 с. В STABILITY накопление за 300 medium-тиков ≈ 0.027, full sleep разгружал 0.75 → sp не доходил до 0.55; гомеостат сна был инертен по арифметике.
+- `endogenous.py` (1.1.0): читает все четыре триггера; добавлены чистые предикаты `full_sleep_due(sp)` и `micro_sleep_due(sp, ticks_since_last, sp_delta_since_last)`.
+- `medium_layer.py` (1.1.0): gating на каждом medium-тике (интервал считается в medium-тиках, а не в wall-clock): full — по `sleep_pressure_trigger`; micro — по `micro_sleep_pressure_trigger` ИЛИ (интервал 500 + накопление ≥ `micro_sleep_force_delta`). При срабатывании — `sleep_cycle` и разгрузка sp той же формулой §8.8; `metadata.slept/sleep_mode/sleep_replayed/sleep_twitches/sleep_pressure_*` делают сон аудируемым.
+- `slow_layer.py` (2.0.0): сон не исполняет, возвращает пустой `SleepReport`; зарезервирован под медленные задачи (модели/артефакты Фазы 1+).
+- `genome_registry.py` (1.5.0): `_REQUIRED_ENDOGENOUS` включает все читаемые ключи (в т.ч. `sleep_pressure_trigger`); валидация `0 < sleep_pressure_trigger < micro_sleep_pressure_trigger < 1`, `interval > 0`, `force_delta > 0`.
+- `__init__.py`: ручной `sleep_cycle()` остаётся принудительным (сон + разгрузка + запись `event_type="sleep"`), демо печатает `sp before/after`.
+- Спека §6/§8.8/§15.1/§15.2 и блоки 0.10a/0.10b обновлены; таблица баланса исправлена (STABILITY +0.045/500 → 0.55 за ~6111 тиков; PROTECTION +0.105 − 0.15 = −0.045).
+- Тесты: `test_endogenous` (+3 теста предикатов), `test_layers` (medium gating + slow no-op), `test_phase0_diad::test_protection_does_not_starve_memory` переписан на автономный gating. Проверки: `pytest tests/ -q` → 272 passed; `run_phase0_demo.py` → demo complete (`sp 0.0024->0.0000`).
+
 ## 2026-12-13 — Фикс: действие medium-тика в журнале версий (metadata V001)
 
 - `CoreAction` получает `was_explore: bool = False` (`to_dict`/`from_dict`); `RuleController.choose` ставит `was_explore=True` в ε-greedy ветке.

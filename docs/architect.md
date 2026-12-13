@@ -47,14 +47,14 @@ homeostatic-core/
 │       ├── trust_scorer.py        # Trust (0.9a): per-query-type weights {user,internet,model,self_probe}, pe_epsilon
 │       ├── controller.py          # RuleController (0.9b): compute_F (§8.1), argmin G(a) with PE_world bonus (§8.2), separate PE, ε-greedy, tick()
 │       ├── calibration.py         # CalibrationTracker (0.9b): independent PE_user/PE_world EMA channels against external referents
-│       ├── endogenous.py          # Endogenous activity (0.10a): sleep cycles, update_sleep_pressure (§8.8), replay by §5 priority, twitches (§4.3), prune/consolidate/recalibrate stubs
+│       ├── endogenous.py          # Endogenous activity (0.10a/0.10d): sleep triggers (full_sleep_due/micro_sleep_due §8.8), sleep cycles, update_sleep_pressure, replay by §5 priority, twitches (§4.3), prune/consolidate/recalibrate stubs
 │       ├── artifact_store.py      # Derived-artifact versions (0.10c, V011): save_version/load_latest/load_at_version/rollback(new version, not DELETE)/list_versions
 │       ├── daemon.py              # Daemon (0.10c): thin LayerCoordinator wrapper, start()/stop() delegate, owns no threads
 │       ├── layers/                # Tick layers (0.10b): §0.6 split
 │       │   ├── __init__.py        # Layer API: FastLayer, MediumLayer, SlowLayer, LayerCoordinator
 │       │   ├── fast_layer.py      # FastLayer (0.10b): intero_* + margin + shield, NO store write
-│       │   ├── medium_layer.py    # MediumLayer (0.10b): F/gains/valence/mode/sp(accum)/PE, read+write store
-│       │   ├── slow_layer.py      # SlowLayer (0.10b): sleep_cycle + sp relief (n_replayed>0)
+│       │   ├── medium_layer.py    # MediumLayer (0.10b/0.10d): F/gains/valence/mode/sp(accum)+sleep gate/relief, read+write store
+│       │   ├── slow_layer.py      # SlowLayer (0.10b/0.10d): reserved for slow maintenance (sleep moved to medium)
 │       │   └── coordinator.py     # LayerCoordinator (0.10b): 3 daemon threads, fast_interval_ms(mode)
 │       ├── configs/
 │       │   ├── genome.yaml        # Core genome: Tier 0/1/2 + ontogeny (verbatim §10.2)
@@ -100,7 +100,7 @@ homeostatic-core/
 │   │   ├── test_trust_scorer.py         # 6 tests: per-query-type, discrete/continuous, clipping
 │   │   ├── test_controller.py           # 15 tests: F, argmin G(a), ε-greedy, separate PE, PE_world bonus, cost order, tick
 │   │   ├── test_calibration.py          # 9 tests: two channels, convergence, predictive goals, reset, external referent
-│   │   ├── test_endogenous.py           # 11 tests: sleep_pressure §8.8, micro/full, replay order, twitches, SleepReport
+│   │   ├── test_endogenous.py           # 14 tests: sleep_pressure §8.8, sleep triggers, micro/full, replay order, twitches, SleepReport
 │   │   ├── test_layers.py               # 12 tests (0.10b/0.10d): split, store, AST imports, coordinator start/stop, coreg in medium loop, external PE
 │   │   ├── test_artifact_store.py       # 7 tests (0.10c): save/load/latest/at_version, rollback=new version, list, monotonic (live PG)
 │   │   ├── test_daemon.py               # 3 tests (0.10d): Daemon start/stop/is_running guard (DB-free, no threads)

@@ -6,10 +6,13 @@ Endogenous activity: full/micro sleep, replay, twitches and pruning (phase 0.10a
 EndogenousActivity turns the stored history of the loop into offline
 "sleep" cycles without external input (§7, §8.8). It owns the single
 sleep_pressure update formula: accumulation on the medium tick
-(n_replayed=0) and relief after a sleep cycle (n_replayed>0). In
-PROTECTION the slow layer runs micro-sleep (memory maintenance only, no
-twitches); otherwise it runs full sleep
-(replay -> twitches -> consolidate -> prune -> recalibrate).
+(n_replayed=0) and relief after a sleep cycle (n_replayed>0). The medium
+layer also asks this module whether a sleep cycle is due: full sleep is
+triggered by sleep_pressure_trigger, micro-sleep by either an absolute
+micro_sleep_pressure_trigger or a planned micro_sleep_interval_ticks
+window whose accumulation reached micro_sleep_force_delta. Full sleep
+runs replay -> twitches -> consolidate -> prune -> recalibrate; micro
+sleep does memory maintenance only, with no twitches.
 
 On phase 0.10a predictor/self_model are None, so replay only selects and
 orders events by the §5 replay priority but performs no learning; prune,
@@ -17,8 +20,8 @@ consolidate and recalibrate are explicit stubs returning 0. The real model
 updates, episodic pruning and calibration arrive in phases 0.10b and 1.x.
 """
 
-__version__ = "1.0.0"
-__description__ = "Endogenous activity: sleep cycles, replay, twitches, pruning"
+__version__ = "1.1.0"
+__description__ = "Endogenous activity: sleep gating, cycles, replay, twitches, pruning"
 
 import logging
 import math
@@ -67,7 +70,11 @@ class EndogenousActivity:
 
         Все коэффициенты берутся из ``tier_1.endogenous`` генома (§8.8):
         ``kappa_accum``, ``f_saturation``, ``kappa_relief_per_episode``,
-        ``micro_sleep_batch``, ``replay_batch``, ``twitch_base``.
+        ``micro_sleep_batch``, ``replay_batch``, ``twitch_base``, а также
+        четыре триггера сна — ``sleep_pressure_trigger`` (full),
+        ``micro_sleep_pressure_trigger``, ``micro_sleep_interval_ticks`` и
+        ``micro_sleep_force_delta``. Без чтения триггеров сон запускался бы
+        безусловно по таймеру, и гомеостат давления сна был бы инертным.
         Обратите внимание на имя ключа разгрузки: это именно
         ``kappa_relief_per_episode`` (0.0075), а не ``kappa_relief`` —
         опечатка в разы (0.00075) ломает баланс сна.
@@ -79,6 +86,14 @@ class EndogenousActivity:
         self._micro_sleep_batch = int(params["micro_sleep_batch"])
         self._replay_batch = int(params["replay_batch"])
         self._twitch_base = int(params["twitch_base"])
+        # Четыре триггера сна (§8.8). Их читает medium-слой через предикаты
+        # ``full_sleep_due`` / ``micro_sleep_due``; сами они состояние не хранят.
+        self._sleep_pressure_trigger = float(params["sleep_pressure_trigger"])
+        self._micro_sleep_pressure_trigger = float(
+            params["micro_sleep_pressure_trigger"]
+        )
+        self._micro_sleep_interval_ticks = int(params["micro_sleep_interval_ticks"])
+        self._micro_sleep_force_delta = float(params["micro_sleep_force_delta"])
 
         self._state_store = state_store
         # Зарезервированы на будущее (0.10c/Фаза 1); на 0.10a не используются.
@@ -104,16 +119,58 @@ class EndogenousActivity:
         где F_cap = min(F_t, f_saturation) — насыщение: очень большая свободная
         энергия не ускоряет накопление сверх предела.
 
-        Две точки вызова (слои, 0.10b):
+        Две точки вызова (§8.8):
         - medium tick: накопление, ``n_replayed=0``;
-        - slow tick после сна: разгрузка, ``n_replayed>0`` (число воспроизведённых
-          эпизодов). Метод чистый: он не хранит sp, а лишь вычисляет новое.
+        - сработавший сон (gated в medium или ручной ``sleep_cycle`` фасада):
+          разгрузка, ``n_replayed>0`` (число воспроизведённых эпизодов).
+        Метод чистый: он не хранит sp, а лишь вычисляет новое значение.
         """
         f_capped = min(float(F_t), self._f_saturation)
         accumulated = self._kappa_accum * (1.0 + f_capped + float(S_t))
         relieved = self._kappa_relief * int(n_replayed)
         sp_next = float(sp) + accumulated - relieved
         return max(0.0, min(1.0, sp_next))
+
+    # ------------------------------------------------------------------
+    # Триггеры сна (§8.8) — чистые предикаты, состояние хранит medium-слой
+    # ------------------------------------------------------------------
+    def full_sleep_due(self, sp: float) -> bool:
+        """Пора ли запускать full sleep по абсолютному давлению сна (§8.8).
+
+        Полноценный сон в не-PROTECTION режимах запускается, когда давление
+        сна достигает ``sleep_pressure_trigger`` (геном: 0.55). До порога
+        medium-тик продолжает только накапливать sp — сон не «по таймеру».
+        Метод чистый: он ничего не разгружает и не запоминает.
+        """
+        return float(sp) >= self._sleep_pressure_trigger
+
+    def micro_sleep_due(
+        self,
+        sp: float,
+        ticks_since_last: int,
+        sp_delta_since_last: float,
+    ) -> bool:
+        """Пора ли запускать micro-sleep в PROTECTION (§8.8).
+
+        Micro-sleep (обслуживание памяти без twitches) срабатывает, если
+        выполнено ЛЮБОЕ из условий:
+        - абсолютный форс-порог: ``sp >= micro_sleep_pressure_trigger``
+          (геном: 0.65) — давление сна вышло за допустимый уровень;
+        - плановый интервал: с прошлого micro-sleep прошло не меньше
+          ``micro_sleep_interval_ticks`` medium-тиков (геном: 500) И за это
+          время sp выросло минимум на ``micro_sleep_force_delta``
+          (геном: 0.10) — сон оправдан накоплением, а не просто счётчиком.
+
+        Второе условие не даёт «спать впустую» при низкой нагрузке, когда
+        давление почти не растёт. Метод чистый: состояние (сколько тиков и
+        каким был sp после прошлого сна) хранит medium-слой.
+        """
+        if float(sp) >= self._micro_sleep_pressure_trigger:
+            return True
+        return (
+            int(ticks_since_last) >= self._micro_sleep_interval_ticks
+            and float(sp_delta_since_last) >= self._micro_sleep_force_delta
+        )
 
     # ------------------------------------------------------------------
     # Цикл сна

@@ -1,5 +1,16 @@
 # Development Log (Summary)
 
+## 2026-12-13 — Fix: sleep is gated by sleep_pressure triggers, not the slow timer
+
+- **Problem:** the four §8.8 triggers (`sleep_pressure_trigger`, `micro_sleep_pressure_trigger`, `micro_sleep_interval_ticks`, `micro_sleep_force_delta`) were declared in the genome but never read, while the slow layer called `sleep_cycle` unconditionally every 600 s. In STABILITY 300 medium ticks accumulate only ≈0.027 while full sleep relieves 0.75 → sp never reached 0.55; the sleep homeostat was inert by arithmetic.
+- `endogenous.py` (1.1.0): reads all four triggers; adds pure predicates `full_sleep_due(sp)` and `micro_sleep_due(sp, ticks_since_last, sp_delta_since_last)`.
+- `medium_layer.py` (1.1.0): gates sleep on every medium tick (the interval is counted in medium ticks, not wall-clock): full by `sleep_pressure_trigger`; micro by `micro_sleep_pressure_trigger` OR (interval 500 + accumulation ≥ `micro_sleep_force_delta`). When it fires, `sleep_cycle` runs and sp is relieved by the same §8.8 formula; `metadata.slept/sleep_mode/sleep_replayed/sleep_twitches/sleep_pressure_*` keep sleeps auditable.
+- `slow_layer.py` (2.0.0): no longer runs sleep, returns an empty `SleepReport`; reserved for slow maintenance (phase 1+ models/artifacts).
+- `genome_registry.py` (1.5.0): `_REQUIRED_ENDOGENOUS` lists every consumed key (including `sleep_pressure_trigger`); validates `0 < sleep_pressure_trigger < micro_sleep_pressure_trigger < 1`, `interval > 0`, `force_delta > 0`.
+- `__init__.py`: manual `sleep_cycle()` stays forced (sleep + relief + `event_type="sleep"` write); the demo prints `sp before/after`.
+- Spec §6/§8.8/§15.1/§15.2 and the 0.10a/0.10b blocks updated; the balance table is corrected (STABILITY +0.045/500 → 0.55 in ~6111 ticks; PROTECTION +0.105 − 0.15 = −0.045).
+- Tests: `test_endogenous` (+3 predicate tests), `test_layers` (medium gating + slow no-op), `test_phase0_diad::test_protection_does_not_starve_memory` rewritten for autonomous gating. Checks: `pytest tests/ -q` → 272 passed; `run_phase0_demo.py` → demo complete (`sp 0.0024->0.0000`).
+
 ## 2026-12-13 — Fix: medium-tick action persisted in state history (V001 metadata)
 
 - `CoreAction` gains `was_explore: bool = False` (`to_dict`/`from_dict`); `RuleController.choose` sets `was_explore=True` in the epsilon-greedy branch.

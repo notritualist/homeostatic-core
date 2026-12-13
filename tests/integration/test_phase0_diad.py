@@ -235,29 +235,33 @@ def test_sensor_failure_is_threat() -> None:
 
 
 # ----------------------------------------------------------------------
-# 7. PROTECTION не голодает (sp ≤ 0.75, ≥1 micro-sleep, 0 twitches)
+# 7. PROTECTION не голодает (micro каждые 500 тиков, sp ≤ 0.75, 0 twitches)
 # ----------------------------------------------------------------------
 def test_protection_does_not_starve_memory() -> None:
-    """В PROTECTION micro-sleep разгружает sp; порог не превышается, twitches=0."""
+    """PROTECTION: medium запускает micro-sleep каждые micro_sleep_interval_ticks.
+
+    Автономный gating живёт в medium-слое (§8.8): в PROTECTION micro-sleep
+    срабатывает по плановому интервалу (500 medium-тиков) при накоплении
+    ≥ micro_sleep_force_delta, поэтому давление сна не растёт безгранично.
+    """
     core = HomeostaticCore(prod_mode=False)
     _inject_intero(core, intero_cpu_temp=1.0, viability_margin=0.0)
 
-    micro_sleeps = 0
-    max_after = 0.0
-    for i in range(500):
+    interval = int(
+        core._genome.get_endogenous_params()["micro_sleep_interval_ticks"]
+    )
+    ticks = interval * 2
+    for i in range(ticks):
         core.tick(now_ts=1000.0 + i)
-        if i % 50 == 0:
-            report = core.sleep_cycle()  # PROTECTION → micro-sleep
-            assert report.mode == Mode.PROTECTION
-            assert report.twitches == 0              # micro-sleep без twitches
-            # Разгрузка не увеличивает давление сна (§8.8, n_replayed>0).
-            assert report.sleep_pressure_after <= report.sleep_pressure_before + 1e-9
-            # sp читается из slow-записи (разгрузка), а не из medium (накопление).
-            assert report.sleep_pressure_after <= 0.75
-            max_after = max(max_after, report.sleep_pressure_after)
-            micro_sleeps += 1
 
-    assert micro_sleeps >= 1
+    records = core._state_store.history(limit=ticks * 2)
+    slept = [rec for rec in records if rec.metadata and rec.metadata.get("slept")]
+    assert len(slept) >= 2, "за два интервала micro-sleep обязан сработать дважды"
+    for record in slept:
+        assert record.metadata["sleep_mode"] == Mode.PROTECTION.value
+        assert record.metadata["sleep_twitches"] == 0     # micro-sleep без twitches
+        assert record.metadata["sleep_pressure_after"] <= 0.75
+    max_after = max(rec.metadata["sleep_pressure_after"] for rec in slept)
     assert max_after <= 0.75
 
 

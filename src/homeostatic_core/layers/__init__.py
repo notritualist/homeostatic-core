@@ -6,8 +6,9 @@ Layer package of the homeostatic loop (phase 0.10b).
 Public entry point for the three tick layers and their coordinator:
 
   * FastLayer         — real substrate interoception + viability shield (§0.6);
-  * MediumLayer       — full consolidation tick (F, gains, valence, mode, sp, PE);
-  * SlowLayer         — sleep cycle and sleep_pressure relief;
+  * MediumLayer       — full consolidation tick (F, gains, valence, mode, sp, PE)
+                        plus the sleep gate in medium ticks (§8.8);
+  * SlowLayer         — reserved for slow maintenance tasks (sleep moved to medium);
   * LayerCoordinator  — fast/medium/slow threads over the state store.
 
 The layer modules import ``state_store`` types only under ``TYPE_CHECKING`` and

@@ -3,11 +3,12 @@ tests/unit/test_endogenous.py
 
 Unit tests for the Phase 0.10a endogenous activity, DB-free.
 
-11 tests cover the §8.8 sleep_pressure arithmetic (accumulation, saturation
+14 tests cover the §8.8 sleep_pressure arithmetic (accumulation, saturation
 cap, relief and the PROTECTION balance), micro vs full sleep dispatch, replay
 ordering by the §5 priority, twitch counting and the completeness of the
-SleepReport. The StateStore is replaced by a lightweight in-memory mock, so
-no database is needed.
+SleepReport. Additional tests cover the four §8.8 sleep triggers through the
+pure predicates full_sleep_due / micro_sleep_due. The StateStore is replaced by
+a lightweight in-memory mock, so no database is needed.
 """
 
 from typing import TYPE_CHECKING, cast
@@ -173,6 +174,50 @@ def test_f_saturation_caps_accumulation(genome):
     assert got == pytest.approx(0.00021)
     assert got == pytest.approx(k_accum * (1.0 + f_sat))
     assert got != pytest.approx(k_accum * 11.0)
+
+
+# ----------------------------------------------------------------------
+# Триггеры сна §8.8: мёртвые параметры должны реально влиять на решение
+# ----------------------------------------------------------------------
+def test_full_sleep_due_by_trigger(genome):
+    """Full sleep наступает ровно на sleep_pressure_trigger (0.55)."""
+    trigger = float(genome.get_endogenous_params()["sleep_pressure_trigger"])
+    act = _activity(genome)
+
+    assert act.full_sleep_due(trigger - 1e-9) is False
+    assert act.full_sleep_due(trigger) is True
+    assert act.full_sleep_due(trigger + 0.1) is True
+
+
+def test_micro_sleep_due_by_pressure_trigger(genome):
+    """Форс-порог micro_sleep_pressure_trigger срабатывает даже до интервала."""
+    params = genome.get_endogenous_params()
+    trigger = float(params["micro_sleep_pressure_trigger"])
+    act = _activity(genome)
+
+    # Давление выше форс-порога: сон нужен, хотя интервал ещё не прошёл.
+    assert act.micro_sleep_due(trigger, ticks_since_last=0, sp_delta_since_last=0.0) is True
+    # Ниже порога, интервала нет и дельты нет — сон не нужен.
+    assert (
+        act.micro_sleep_due(trigger - 1e-9, ticks_since_last=0, sp_delta_since_last=1.0)
+        is False
+    )
+
+
+def test_micro_sleep_due_by_interval_and_delta(genome):
+    """Плановый micro-sleep: интервал 500 тиков И накопление ≥ 0.10."""
+    params = genome.get_endogenous_params()
+    trigger = float(params["micro_sleep_pressure_trigger"])
+    interval = int(params["micro_sleep_interval_ticks"])
+    delta = float(params["micro_sleep_force_delta"])
+    act = _activity(genome)
+
+    below = trigger - 0.01  # ниже форс-порога: решают интервал и дельта
+    assert act.micro_sleep_due(below, interval, delta) is True
+    # Интервал ещё не прошёл — плановый сон не нужен.
+    assert act.micro_sleep_due(below, interval - 1, delta) is False
+    # Накопление за интервал меньше force_delta — спать впустую не нужно.
+    assert act.micro_sleep_due(below, interval, delta - 1e-9) is False
 
 
 def test_replay_priority_ordering(genome):

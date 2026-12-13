@@ -16,7 +16,7 @@ homeostatic_core.hc_genome_registry (V002). The column tier is a technical
 NOT NULL filler for version/generation, not a semantic Tier 0.
 """
 
-__version__ = "1.4.0"
+__version__ = "1.5.0"
 __description__ = "Read-only three-tier genome registry with explicit validation"
 
 import copy
@@ -79,9 +79,18 @@ _REFERENTS = frozenset(
 )
 
 # Обязательные параметры эндогенной активности (§8.8).
+# Здесь перечислены ВСЕ ключи, которые реально читает EndogenousActivity:
+# коэффициенты накопления/разгрузки/батчи плюс четыре триггера сна. Если
+# параметр объявлен в геноме, но отсутствует в этом списке, его забывают
+# потреблять; наличие здесь ловит и обратную ошибку — «код читает ключ,
+# которого нет в геноме».
 _REQUIRED_ENDOGENOUS = (
     "kappa_accum",
     "f_saturation",
+    "kappa_relief_per_episode",
+    "replay_batch",
+    "twitch_base",
+    "sleep_pressure_trigger",
     "micro_sleep_interval_ticks",
     "micro_sleep_batch",
     "micro_sleep_pressure_trigger",
@@ -713,7 +722,14 @@ class GenomeRegistry:
     def _validate_endogenous(
         self, errors: list[str], tier_1: dict[str, Any]
     ) -> None:
-        """Проверяет обязательные параметры сна и эндогенной активности."""
+        """Проверяет параметры сна, включая четыре триггера (§8.8).
+
+        Триггеры валидируются по смыслу, а не только на наличие:
+        ``0 < sleep_pressure_trigger < micro_sleep_pressure_trigger < 1``
+        (full sleep обязан наступать раньше micro-форса), интервал и дельта
+        положительны. Иначе легко получить «сон, который никогда не
+        срабатывает» или «micro раньше full» и не заметить этого.
+        """
         endogenous = tier_1.get("endogenous")
         if not isinstance(endogenous, dict):
             errors.append("tier_1.endogenous must be a mapping")
@@ -728,6 +744,40 @@ class GenomeRegistry:
             saturation is None or saturation <= 0
         ):
             errors.append("tier_1.endogenous.f_saturation must be positive")
+
+        full_trigger = _number_or_none(endogenous.get("sleep_pressure_trigger"))
+        micro_trigger = _number_or_none(
+            endogenous.get("micro_sleep_pressure_trigger")
+        )
+        if full_trigger is not None and not (0.0 < full_trigger < 1.0):
+            errors.append(
+                "tier_1.endogenous.sleep_pressure_trigger must be in (0, 1)"
+            )
+        if micro_trigger is not None and not (0.0 < micro_trigger < 1.0):
+            errors.append(
+                "tier_1.endogenous.micro_sleep_pressure_trigger must be in (0, 1)"
+            )
+        if (
+            full_trigger is not None
+            and micro_trigger is not None
+            and full_trigger >= micro_trigger
+        ):
+            errors.append(
+                "tier_1.endogenous.sleep_pressure_trigger must be < "
+                "micro_sleep_pressure_trigger"
+            )
+
+        interval = _number_or_none(endogenous.get("micro_sleep_interval_ticks"))
+        if interval is not None and interval <= 0:
+            errors.append(
+                "tier_1.endogenous.micro_sleep_interval_ticks must be positive"
+            )
+
+        force_delta = _number_or_none(endogenous.get("micro_sleep_force_delta"))
+        if force_delta is not None and force_delta <= 0:
+            errors.append(
+                "tier_1.endogenous.micro_sleep_force_delta must be positive"
+            )
 
     def _validate_yoked(
         self, errors: list[str], tier_1: dict[str, Any]

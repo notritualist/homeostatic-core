@@ -8,11 +8,13 @@ viability_margin and does NOT touch medium fields (F_t/valence/gains/
 sleep_pressure) nor flood the store; the medium layer appends F_t/valence/gains/
 sleep_pressure (accumulation) and PE (never None) and records external PE only
 via record_prediction_errors; the layers communicate through the store (fast is
-pure, medium reads+writes); PROTECTION dispatches micro-sleep while STABILITY
-runs full sleep; the slow layer relieves sleep_pressure with n_replayed>0; the
-fast interval depends on the mode only; layers do not import each other (AST);
-external PE is weighted by trust; and the coordinator starts/stops three daemon
-threads cleanly. The StateStore is replaced by a duck-typed mock (as in 0.10a).
+pure, medium reads+writes); the medium tick gates sleep by the §8.8 triggers
+(full by sleep_pressure_trigger, micro by the interval + force delta or the
+absolute trigger) so PROTECTION runs micro-sleep and STABILITY runs full sleep
+only when due; the slow layer is a no-op for sleep; the fast interval depends
+on the mode only; layers do not import each other (AST); external PE is
+weighted by trust; and the coordinator starts/stops three daemon threads
+cleanly. The StateStore is replaced by a duck-typed mock (as in 0.10a).
 """
 
 import ast
@@ -166,29 +168,6 @@ class _MockController:
         )
         self.last_pe = pe
         return pe
-
-
-class _MockEndogenous:
-    """Мок EndogenousActivity: фиксирует аргументы update_sleep_pressure."""
-
-    def __init__(self, replayed=20):
-        self._replayed = replayed
-        self.n_replayed = None
-        self.sp_before = None
-        self.f_t = None
-        self.s_t = None
-        self.sleep_modes = []
-
-    def sleep_cycle(self, mode):
-        self.sleep_modes.append(mode)
-        return SleepReport(mode=mode, replayed=self._replayed)
-
-    def update_sleep_pressure(self, sp, f_t, s_t, n_replayed):
-        self.sp_before = sp
-        self.f_t = f_t
-        self.s_t = s_t
-        self.n_replayed = n_replayed
-        return sp
 
 
 # ----------------------------------------------------------------------
@@ -415,43 +394,87 @@ def test_layers_communicate_via_store(genome):
 
 
 # ----------------------------------------------------------------------
-# Slow-слой (§0.6: сон + разгрузка sleep_pressure)
+# Gating сна в medium-слое (§8.8): сон по триггерам, а не по таймеру
 # ----------------------------------------------------------------------
-def test_protection_uses_micro_schedule(genome):
-    """slow.tick(PROTECTION) идёт в micro-sleep: режим PROTECTION, twitches=0."""
+def _seed_history(store, count=30):
+    """Дописывает ``count`` medium-записей с ненулевой валентностью (для replay)."""
+    for index in range(count):
+        store.write(
+            index,
+            StateVector(),
+            GainVector(),
+            0.5,
+            Valence(0.5, ValenceLabel.POSITIVE),
+            Mode.STABILITY,
+            PredictionError(),
+            "medium",
+        )
+
+
+def test_medium_skips_sleep_below_trigger(genome):
+    """sp ниже sleep_pressure_trigger → сна нет, sp только накапливается."""
+    store = _MockStore()
+    controller = _MockController(mode=Mode.STABILITY, f_t=0.5)
+    medium = _make_medium(genome, controller, store)
+
+    medium.tick(StateVector(sleep_pressure=0.1), tick=0)
+
+    meta = store.writes[-1]["metadata"]
+    assert meta["slept"] is False
+    assert "sleep_mode" not in meta
+    assert store.writes[-1]["h"].sleep_pressure >= 0.1  # накопление, не разгрузка
+
+
+def test_medium_full_sleep_on_sp_threshold(genome):
+    """STABILITY: sp достигает 0.55 → full sleep разгружает и пишет sleep-поля."""
+    store = _MockStore()
+    _seed_history(store, count=30)
+    controller = _MockController(mode=Mode.STABILITY, f_t=2.5)
+    medium = _make_medium(genome, controller, store)
+
+    # 0.5499 + kappa·(1 + 2.5 + surprise) ≥ 0.55 → сон.
+    medium.tick(StateVector(sleep_pressure=0.5499), tick=30)
+
+    meta = store.writes[-1]["metadata"]
+    assert meta["slept"] is True
+    assert meta["sleep_mode"] == Mode.STABILITY.value
+    assert meta["sleep_twitches"] >= 1
+    assert meta["sleep_replayed"] == 30
+    assert meta["sleep_pressure_after"] < meta["sleep_pressure_before"]
+    assert store.writes[-1]["h"].sleep_pressure == pytest.approx(
+        meta["sleep_pressure_after"]
+    )
+
+
+def test_medium_micro_sleep_on_interval(genome):
+    """PROTECTION: за micro_sleep_interval_ticks срабатывает ровно один micro-sleep."""
+    store = _MockStore()
+    interval = int(genome.get_endogenous_params()["micro_sleep_interval_ticks"])
+    controller = _MockController(mode=Mode.PROTECTION, f_t=64.0)
+    medium = _make_medium(genome, controller, store)
+
+    for index in range(interval):
+        h = store.writes[-1]["h"] if store.writes else StateVector()
+        medium.tick(h, tick=index)
+
+    slept = [written for written in store.writes if written["metadata"]["slept"]]
+    assert len(slept) == 1, "за один интервал должен сработать один micro-sleep"
+    meta = slept[0]["metadata"]
+    assert meta["sleep_mode"] == Mode.PROTECTION.value
+    assert meta["sleep_twitches"] == 0
+    assert meta["sleep_pressure_after"] <= 0.75
+
+
+def test_slow_tick_is_noop(genome):
+    """slow-слой больше не спит и не пишет: возвращает пустой отчёт."""
     store = _MockStore()
     slow = _make_slow(genome, store)
 
-    report = slow.tick(Mode.PROTECTION, tick=0)
+    report = slow.tick(Mode.STABILITY, tick=0)
 
-    assert report.mode == Mode.PROTECTION
+    assert report.replayed == 0
     assert report.twitches == 0
-
-
-def test_stability_uses_full_sleep(genome):
-    """slow.tick(STABILITY) идёт в full sleep: режим STABILITY, twitches≥1."""
-    store = _MockStore()
-    slow = _make_slow(genome, store)
-
-    report = slow.tick(Mode.STABILITY, tick=0)
-
-    assert report.mode == Mode.STABILITY
-    assert report.twitches >= 1
-
-
-def test_slow_calls_update_sleep_pressure_with_replayed(genome):
-    """slow передаёт n_replayed = report.replayed (>0) — это РАЗГРУЗКА, не 0."""
-    store = _MockStore()
-    endogenous = _MockEndogenous(replayed=20)
-    slow = _make_slow(genome, store, endogenous=endogenous)
-
-    report = slow.tick(Mode.STABILITY, tick=0)
-
-    assert report.replayed == 20
-    assert endogenous.n_replayed == 20       # именно report.replayed, а не 0
-    assert endogenous.sp_before is not None  # sp прочитан из состояния
-    # sleep_pressure_before/after заполнены в отчёте.
-    assert report.sleep_pressure_before == pytest.approx(endogenous.sp_before)
+    assert store.writes == []
 
 
 # ----------------------------------------------------------------------

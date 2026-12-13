@@ -47,14 +47,14 @@ homeostatic-core/
 │       ├── trust_scorer.py        # Доверие (0.9a): веса по {user,internet,model,self_probe}, pe_epsilon
 │       ├── controller.py          # Контроллер (0.9b): compute_F (§8.1), argmin G(a) с PE_world-бонусом (§8.2), раздельные PE, ε-greedy, tick()
 │       ├── calibration.py         # Калибровка (0.9b): два независимых EMA-канала PE_user/PE_world против внешнего референта
-│       ├── endogenous.py          # Эндогенная активность (0.10a): циклы сна, update_sleep_pressure (§8.8), replay по приоритету (§5), twitches (§4.3), заглушки prune/consolidate/recalibrate
+│       ├── endogenous.py          # Эндогенная активность (0.10a/0.10d): триггеры сна (full_sleep_due/micro_sleep_due §8.8), циклы сна, update_sleep_pressure, replay по приоритету (§5), twitches (§4.3), заглушки prune/consolidate/recalibrate
 │       ├── artifact_store.py      # Версии производных артефактов (0.10c, V011): save_version/load_latest/load_at_version/rollback(новая версия, не DELETE)/list_versions
 │       ├── daemon.py              # Daemon (0.10c): тонкая обёртка LayerCoordinator, start()/stop() делегируют, своих потоков нет
 │       ├── layers/                # Слои тика (0.10b): разделение §0.6
 │       │   ├── __init__.py        # API слоёв: FastLayer, MediumLayer, SlowLayer, LayerCoordinator
 │       │   ├── fast_layer.py      # FastLayer (0.10b): intero_* + margin + щит, БЕЗ записи в store
-│       │   ├── medium_layer.py    # MediumLayer (0.10b): F/gains/valence/mode/sp(накопл.)/PE, read+write store
-│       │   ├── slow_layer.py      # SlowLayer (0.10b): sleep_cycle + разгрузка sp (n_replayed>0)
+│       │   ├── medium_layer.py    # MediumLayer (0.10b/0.10d): F/gains/valence/mode/sp(накопл.)+gating сна/разгрузка, read+write store
+│       │   ├── slow_layer.py      # SlowLayer (0.10b/0.10d): зарезервирован под медленные задачи (сон перенесён в medium)
 │       │   └── coordinator.py     # LayerCoordinator (0.10b): 3 daemon-потока, fast_interval_ms(mode)
 │       ├── configs/
 │       │   ├── genome.yaml        # Геном ядра: Tier 0/1/2 + ontogeny (дословно §10.2)
@@ -100,7 +100,7 @@ homeostatic-core/
 │   │   ├── test_trust_scorer.py         # 6 тестов: per-query-type, дискрет/непрерыв, клип
 │   │   ├── test_controller.py           # 15 тестов: F, argmin G(a), ε-greedy, раздельные PE, PE_world-бонус, порядок C(a), tick
 │   │   ├── test_calibration.py          # 9 тестов: два канала, сходимость, предсказательные цели, reset, внешний референт
-│   │   ├── test_endogenous.py           # 11 тестов: sleep_pressure §8.8, micro/full, replay-порядок, twitches, SleepReport
+│   │   ├── test_endogenous.py           # 14 тестов: sleep_pressure §8.8, триггеры сна, micro/full, replay-порядок, twitches, SleepReport
 │   │   ├── test_layers.py               # 12 тестов (0.10b/0.10d): split, store, AST-импорты, coordinator start/stop, coreg в medium-цикле, внешние PE
 │   │   ├── test_artifact_store.py       # 7 тестов (0.10c): save/load/latest/at_version, rollback=новая версия, list, монотонность (live PG)
 │   │   ├── test_daemon.py               # 3 теста (0.10d): Daemon start/stop/is_running guard (без БД, без потоков)
