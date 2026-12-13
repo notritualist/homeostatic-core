@@ -255,6 +255,19 @@ class _ThreadSlow:
         return SleepReport(mode=mode)
 
 
+class _MockCoreg:
+    """Мок CoregulationManager: считает вызовы update() и возвращает h как есть."""
+
+    def __init__(self):
+        self.calls = 0
+        self.now_values = []
+
+    def update(self, h, now_ts):
+        self.calls += 1
+        self.now_values.append(now_ts)
+        return h
+
+
 def _make_coordinator(genome, store):
     """Собирает координатор с тривиальными слоями и реальными genome/gains/modes."""
     return LayerCoordinator(
@@ -265,6 +278,7 @@ def _make_coordinator(genome, store):
         genome=genome,
         gains=GainSystem(genome),
         modes=ModeSystem(genome),
+        coreg=CoregulationManager(),
     )
 
 
@@ -467,6 +481,31 @@ def test_coordinator_starts_and_stops(genome):
 
     leftover = [t for t in threading.enumerate() if t not in baseline and t.is_alive()]
     assert not leftover, f"coordinator threads still alive after stop(): {leftover}"
+
+
+def test_coordinator_medium_loop_calls_coreg_update(genome):
+    """_medium_tick_once продвигает ко-регуляцию (coreg.update) перед medium.tick.
+
+    Проверка синхронная (без потоков), поэтому детерминированная: без вызова
+    coreg.update в автономном режиме диада была бы «заморожена» (принцип #17).
+    """
+    coreg = _MockCoreg()
+    medium = _ThreadMedium()
+    coordinator = LayerCoordinator(
+        fast=cast("FastLayer", _ThreadFast()),
+        medium=cast("MediumLayer", medium),
+        slow=cast("SlowLayer", _ThreadSlow()),
+        state_store=cast("StateStore", _MockStore()),
+        genome=genome,
+        gains=GainSystem(genome),
+        modes=ModeSystem(genome),
+        coreg=cast("CoregulationManager", coreg),
+    )
+
+    coordinator._medium_tick_once()  # одна итерация синхронно, без потоков
+
+    assert coreg.calls == 1, "medium-цикл должен продвигать ко-регуляцию"
+    assert medium.calls == 1, "medium.tick должен выполниться ровно один раз"
 
 
 # ----------------------------------------------------------------------

@@ -1,5 +1,15 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — Фаза 0, этап 0.10d «Интеграционные тесты Фазы 0 + фиксы 0.10c»
+
+- **Фиксы 0.10c:** (1) `LayerCoordinator._medium_loop` теперь зовёт `coreg.update(h, time.time())` перед `medium.tick` (диада не «заморожена» в daemon-режиме, #17); вынесено в `_medium_tick_once()` для детерминированного теста; координатор принимает `coreg`. (2) `observe()` передаёт `None` для ненаблюдаемого PE-канала, `RuleController.compute_prediction_errors` сохраняет предыдущее `self._pe_user`/`self._pe_world` (не 0) — PE_user/PE_world не протекают (§0.8/§8.9).
+- **Фикс 0.10d:** `HomeostaticCore.tick()` использует ОДИН `_next_tick()` для fast и medium.
+- **12 интеграционных тестов** `tests/integration/test_phase0_diad.py`: full_pipeline, separation_distress_and_repair (явный `now_ts`), real_stakes_gating (Tier 0 vs budget-panic), gain_modulation_measurable, valence_tags_all_events, sensor_failure_is_threat, protection_does_not_starve_memory (sp из `SleepReport.sleep_pressure_after`), rollback_forbidden_in_prod, refuse_blocked_before_phase_3, protection_not_entered_at_normal_load, pe_user_pe_world_recorded (единственный DB-тест, `StateRecord`), predictive_goals_tracked. 11 на in-memory, 1 на live PG.
+- **Покрытие:** `tests/unit/test_daemon.py` (3, без потоков) + `tests/unit/test_in_memory_store.py` (9, read_at/history/count/debug-rollback).
+- **`pyproject.toml`:** `addopts = "-p no:xdist"` (последовательно; снимает TRUNCATE-гонки DB-тестов в CI).
+- **Отложено в Фазу 1:** запись triplet в `hc_training_log` (`training_log.py`); реальный `g7` в `_twitches(g7)`.
+- Проверки: `pytest tests/ -q` → 265 passed; `pytest --cov=homeostatic_core --cov-fail-under=75` → 89%; `run_phase0_demo.py` → demo complete.
+
 ## 2026-12-13 — Фаза 0, этап 0.10c «Фасад, демон, демо, ArtifactStore»
 
 - `__init__.py`: фасад `HomeostaticCore(config_dir=None, db_config=None, prod_mode=True)` — собирает все компоненты; публичный API `observe/tick/fast_tick/sleep_cycle`, `get_state/gains/valence/mode/prediction_errors`, `register_caregiver/notify_contact/notify_separation`, `start/stop`, `export_genome`. `tick(now_ts=None)` = coreg.update→fast.tick→medium.tick (medium сам зовёт controller.tick; medium получает свежий h2, не старый h из store). Ленивые импорты; `db_config=None` → `_InMemoryStateStore`. `observe()`: число → trust+PE, строка → только сохранение.

@@ -233,8 +233,8 @@ class RuleController:
         self,
         h: StateVector,
         predicted: Mapping[str, float],
-        actual_user: float,
-        actual_world: float,
+        actual_user: Optional[float],
+        actual_world: Optional[float],
     ) -> PredictionError:
         """Считает PE_user и PE_world из ВНЕШНИХ фактических исходов (§8.9).
 
@@ -246,6 +246,12 @@ class RuleController:
             PE_user  = |ô_user  − o_user | · w_user_trust
             PE_world = |ô_world − o_world| · w_world_trust
 
+        ``actual_user`` / ``actual_world`` могут быть ``None``: это значит, что
+        соответствующий канал в этом наблюдении НЕ наблюдался. Тогда ошибка
+        канала не пересчитывается и НЕ сбрасывается — остаётся прежнее значение
+        (``self._pe_user`` / ``self._pe_world``). Так каналы не «протекают» друг
+        в друга (принцип #22, §0.8).
+
         ВАЖНО: ``h`` НЕ читается для PE. Внутри контура система не оценивает
         себя (принцип #22); ``h`` оставлен в сигнатуре для соответствия спеке и
         как reserved под будущее precision weighting (0.10b+). Результат
@@ -253,8 +259,18 @@ class RuleController:
         """
         predicted_user = float(predicted["user"])
         predicted_world = float(predicted["world"])
-        pe_user = abs(predicted_user - float(actual_user)) * self._trust.get("user")
-        pe_world = abs(predicted_world - float(actual_world)) * self._trust.get("model")
+        # actual = None означает «этот канал сейчас НЕ наблюдался»: ошибку не
+        # пересчитываем и не сбрасываем в 0, а сохраняем предыдущее значение
+        # канала (self._pe_user / self._pe_world). Так наблюдение за миром не
+        # «протекает» в PE_user и наоборот — раздельные каналы §0.8/§8.9.
+        if actual_user is not None:
+            pe_user = abs(predicted_user - float(actual_user)) * self._trust.get("user")
+        else:
+            pe_user = self._pe_user
+        if actual_world is not None:
+            pe_world = abs(predicted_world - float(actual_world)) * self._trust.get("model")
+        else:
+            pe_world = self._pe_world
         result = PredictionError(pe_user=pe_user, pe_world=pe_world)
         self.record_prediction_error(result)
         return result

@@ -97,8 +97,8 @@ class MediumLayer:
     def record_prediction_errors(
         self,
         predicted: Mapping[str, float],
-        actual_user: float,
-        actual_world: float,
+        actual_user: Optional[float],
+        actual_world: Optional[float],
     ) -> PredictionError:
         """Пишет внешние исходы в контроллер и сохраняет раздельные PE.
 

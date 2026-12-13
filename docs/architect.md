@@ -101,11 +101,14 @@ homeostatic-core/
 │   │   ├── test_controller.py           # 15 tests: F, argmin G(a), ε-greedy, separate PE, PE_world bonus, cost order, tick
 │   │   ├── test_calibration.py          # 9 tests: two channels, convergence, predictive goals, reset, external referent
 │   │   ├── test_endogenous.py           # 11 tests: sleep_pressure §8.8, micro/full, replay order, twitches, SleepReport
-│   │   ├── test_layers.py               # 11 tests (0.10b): fast/medium/slow split, store, AST imports, coordinator start/stop, external PE
-│   │   └── test_artifact_store.py       # 7 tests (0.10c): save/load/latest/at_version, rollback=new version, list, monotonic (live PG)
+│   │   ├── test_layers.py               # 12 tests (0.10b/0.10d): split, store, AST imports, coordinator start/stop, coreg in medium loop, external PE
+│   │   ├── test_artifact_store.py       # 7 tests (0.10c): save/load/latest/at_version, rollback=new version, list, monotonic (live PG)
+│   │   ├── test_daemon.py               # 3 tests (0.10d): Daemon start/stop/is_running guard (DB-free, no threads)
+│   │   └── test_in_memory_store.py      # 9 tests (0.10d): in-memory store read_at/history/count/pe=None/debug-rollback
 │   └── integration/
 │       ├── __init__.py
-│       └── test_facade.py               # 5 tests (0.10c): facade tick/fast_tick/observe, medium-only, h2 from fast (DB-free, mocks)
+│       ├── test_facade.py               # 6 tests (0.10c/0.10d): facade tick/fast_tick/observe, medium-only, h2 from fast, PE no-leak (DB-free, mocks)
+│       └── test_phase0_diad.py          # 12 tests (0.10d): full pipeline, separation/repair, gating, PE recorded (1 live PG), predictive goals
 └── scripts/
     ├── check_substrate_availability.py  # Substrate pre-flight check (0.6a; manual, not pytest)
     ├── monitor_interoception.py         # Live interoception monitor (0.6b, real substrate)

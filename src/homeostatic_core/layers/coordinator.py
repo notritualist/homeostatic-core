@@ -27,11 +27,13 @@ __description__ = "Coordinator: fast/medium/slow threads over the state store"
 
 import logging
 import threading
+import time
 from typing import TYPE_CHECKING, Optional, cast
 
 from homeostatic_core.types import Mode, StateVector
 
 if TYPE_CHECKING:  # Импорт только для подсказок типов, чтобы не тянуть psycopg.
+    from homeostatic_core.coregulation import CoregulationManager
     from homeostatic_core.gains import GainSystem
     from homeostatic_core.genome_registry import GenomeRegistry
     from homeostatic_core.modes import ModeSystem
@@ -67,6 +69,7 @@ class LayerCoordinator:
         genome: "GenomeRegistry",
         gains: "GainSystem",
         modes: "ModeSystem",
+        coreg: "CoregulationManager",
     ) -> None:
         """Сохраняет слои, журнал и зависимости планировщика."""
         self._fast = fast
@@ -76,6 +79,8 @@ class LayerCoordinator:
         self._genome = genome
         self._gains = gains
         self._modes = modes
+        # Ко-регуляция: продвигается на medium-тике (принцип #17), как в ручном tick().
+        self._coreg = coreg
 
         layers = genome.get_layer_params()
         self._fast_base_ms = float(layers["fast_interval_ms"])
@@ -128,15 +133,30 @@ class LayerCoordinator:
             interval_s = self.fast_interval_ms(self._current_mode()) / 1000.0
             self._stop.wait(interval_s)
 
+    def _medium_tick_once(self) -> None:
+        """Одна итерация medium-цикла: свежий h → coreg.update → medium.tick.
+
+        Ко-регуляция (separation/proximity/trust/internalization) меняется по
+        физическому времени и продвигается здесь, на medium-тике — точно так же,
+        как в ручном HomeostaticCore.tick(). Без coreg.update в автономном
+        (daemon) режиме диада была бы «заморожена»: separation не росла бы,
+        needs_repair не срабатывал бы (нарушение принципа #17).
+
+        Вынесено отдельным методом, чтобы тест мог проверить одну итерацию
+        синхронно, без потоков (детерминированно, без flaky).
+        """
+        with self._lock:
+            h = self._fresh_h
+        if h is None:
+            record = self._state_store.read_full_latest()
+            h = record.h if record is not None else StateVector()
+        h = self._coreg.update(h, time.time())
+        self._medium.tick(h, self._next_tick())
+
     def _medium_loop(self) -> None:
         """Средний поток: берёт свежий h и запускает полный срединный цикл."""
         while not self._stop.is_set():
-            with self._lock:
-                h = self._fresh_h
-            if h is None:
-                record = self._state_store.read_full_latest()
-                h = record.h if record is not None else StateVector()
-            self._medium.tick(h, self._next_tick())
+            self._medium_tick_once()
             self._stop.wait(self._medium_interval_s)
 
     def _slow_loop(self) -> None:

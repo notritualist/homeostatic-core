@@ -290,7 +290,7 @@ class HomeostaticCore:
 
         # --- 7. Координатор потоков и демон-обёртка. ---
         coordinator = LayerCoordinator(
-            fast, medium, slow, state_store, genome, gains, modes
+            fast, medium, slow, state_store, genome, gains, modes, coreg
         )
         daemon = Daemon(self, coordinator)
 
@@ -360,8 +360,11 @@ class HomeostaticCore:
         h = record.h if record is not None else StateVector()
         now = time.time() if now_ts is None else float(now_ts)
         h = self._coreg.update(h, now)  # возвращает replace(h, ...), не мутирует
-        h2, _ = self._fast.tick(h, self._next_tick())
-        return self._medium.tick(h2, self._next_tick())
+        # Один номер тика на оба под-типа: fast и medium — части одного medium-тика
+        # (иначе счётчик тиков шагал бы дважды и искажал окна пластичности/dwell).
+        tick = self._next_tick()
+        h2, _ = self._fast.tick(h, tick)
+        return self._medium.tick(h2, tick)
 
     def fast_tick(self) -> ShieldResult:
         """Один fast-тик: свежая интероцепция + проверка щитом (§0.6)."""
@@ -448,8 +451,11 @@ class HomeostaticCore:
           per-query-type trust (0.10d+/Фаза 2); на 0.10c только валидируется
           и сохраняется в ``self._last_observation``, на trust.update НЕ влияет.
 
-        Метод НЕ трогает ``h.intero_*`` (это fast-слой). PE считается только
-        из внешних исходов (принцип #22). Возвращает None.
+        PE считается только для НАБЛЮДАЕМОГО канала: при ``source="user"``
+        обновляется ``pe_user`` (``pe_world`` сохраняет прошлое), при
+        internet/model — ``pe_world`` (``pe_user`` сохраняет прошлое). Так
+        каналы не «протекают» друг в друга (§0.8, принцип #22).
+        Метод НЕ трогает ``h.intero_*`` (это fast-слой). Возвращает None.
         """
         if source not in ("user", "internet", "model"):
             raise ValueError(f"unknown observation source: {source!r}")
@@ -463,9 +469,11 @@ class HomeostaticCore:
                 # Доверие канала: continuous-согласие (PE-подобная шкала).
                 self._trust.update(source, predicted, observed, continuous=True)
             if source == "user":
-                actual_user, actual_world = observed, 0.0
+                # Наблюдаем ТОЛЬКО канал user; мир сейчас не наблюдался (None).
+                actual_user, actual_world = observed, None
             else:  # internet / model описывают мир
-                actual_user, actual_world = 0.0, observed
+                # Наблюдаем ТОЛЬКО канал world; пользователь сейчас не наблюдался.
+                actual_user, actual_world = None, observed
             predicted_user = self._last_prediction.get("user") or 0.0
             predicted_world = self._last_prediction.get("model")
             if predicted_world is None:

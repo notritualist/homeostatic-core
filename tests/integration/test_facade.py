@@ -17,6 +17,8 @@ two documented pitfalls:
 
 from typing import Any, cast
 
+import pytest
+
 from homeostatic_core import HomeostaticCore
 from homeostatic_core.types import (
     ACTIVE_ACTIONS,
@@ -158,3 +160,25 @@ def test_facade_observe_updates_trust_and_pe():
     assert core.get_state().intero_cpu_temp == h_before.intero_cpu_temp
     assert core._last_observation is not None
     assert core._last_observation["source"] == "user"
+
+
+# ----------------------------------------------------------------------
+# 6. observe не «протекает» между каналами PE (принцип #22, §0.8)
+# ----------------------------------------------------------------------
+def test_observe_does_not_leak_pe_channels():
+    """Наблюдение за миром НЕ меняет PE_user и наоборот — раздельные каналы."""
+    core = HomeostaticCore(prod_mode=False)
+
+    # Создаём ненулевой PE_user двумя наблюдениями пользователя.
+    core.observe(0.1, "user", "factual")
+    core.observe(0.9, "user", "factual")
+    pe_after_user = core.get_prediction_errors()
+    assert pe_after_user.pe_user > 0.0
+    assert pe_after_user.pe_world == 0.0  # мир ещё не наблюдался
+
+    # Наблюдение за миром (model) не должно трогать pe_user.
+    core.observe(0.2, "model", "factual")
+    core.observe(0.8, "model", "factual")
+    pe_after_world = core.get_prediction_errors()
+    assert pe_after_world.pe_user == pytest.approx(pe_after_user.pe_user)  # не протёк
+    assert pe_after_world.pe_world > 0.0

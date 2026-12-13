@@ -37,3 +37,6 @@ include = ["homeostatic_core*", "db_manager*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Последовательный запуск: тесты с БД (state/artifact/genome) TRUNCATE-ят общие
+# таблицы, поэтому параллельные процессы (pytest-xdist) давали транзиентные падения.
+addopts = "-p no:xdist"

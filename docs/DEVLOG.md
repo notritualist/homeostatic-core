@@ -1,5 +1,15 @@
 # Development Log (Summary)
 
+## 2026-12-13 — Phase 0, Stage 0.10d "Phase 0 integration tests + 0.10c fixes"
+
+- **0.10c fixes:** (1) `LayerCoordinator._medium_loop` now calls `coreg.update(h, time.time())` before `medium.tick` (the dyad is no longer frozen in daemon mode, #17); extracted into `_medium_tick_once()` for a deterministic test; the coordinator takes `coreg`. (2) `observe()` passes `None` for the unobserved PE channel and `RuleController.compute_prediction_errors` keeps the previous `self._pe_user`/`self._pe_world` (not 0) — PE_user/PE_world no longer leak (§0.8/§8.9).
+- **0.10d fix:** `HomeostaticCore.tick()` uses a SINGLE `_next_tick()` for fast and medium.
+- **12 integration tests** `tests/integration/test_phase0_diad.py`: full_pipeline, separation_distress_and_repair (explicit `now_ts`), real_stakes_gating (Tier 0 vs budget-panic), gain_modulation_measurable, valence_tags_all_events, sensor_failure_is_threat, protection_does_not_starve_memory (sp from `SleepReport.sleep_pressure_after`), rollback_forbidden_in_prod, refuse_blocked_before_phase_3, protection_not_entered_at_normal_load, pe_user_pe_world_recorded (the only DB test, `StateRecord`), predictive_goals_tracked. 11 in-memory, 1 live PG.
+- **Coverage:** `tests/unit/test_daemon.py` (3, no threads) + `tests/unit/test_in_memory_store.py` (9, read_at/history/count/debug-rollback).
+- **`pyproject.toml`:** `addopts = "-p no:xdist"` (sequential; removes TRUNCATE races of DB tests in CI).
+- **Deferred to Phase 1:** triplet write to `hc_training_log` (`training_log.py`); real `g7` into `_twitches(g7)`.
+- Checks: `pytest tests/ -q` → 265 passed; `pytest --cov=homeostatic_core --cov-fail-under=75` → 89%; `run_phase0_demo.py` → demo complete.
+
 ## 2026-12-13 — Phase 0, Stage 0.10c "Facade, Daemon, Demo, ArtifactStore"
 
 - `__init__.py`: `HomeostaticCore(config_dir=None, db_config=None, prod_mode=True)` facade — wires every component; public API observe/tick/fast_tick/sleep_cycle, get_state/gains/valence/mode/prediction_errors, register_caregiver/notify_contact/notify_separation, start/stop, export_genome. tick(now_ts=None) = coreg.update→fast.tick→medium.tick (medium calls controller.tick itself; medium receives the fresh h2, not the stale store h). Lazy imports; db_config=None → _InMemoryStateStore. observe(): number → trust+PE, string → store only.

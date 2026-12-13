@@ -101,11 +101,14 @@ homeostatic-core/
 │   │   ├── test_controller.py           # 15 тестов: F, argmin G(a), ε-greedy, раздельные PE, PE_world-бонус, порядок C(a), tick
 │   │   ├── test_calibration.py          # 9 тестов: два канала, сходимость, предсказательные цели, reset, внешний референт
 │   │   ├── test_endogenous.py           # 11 тестов: sleep_pressure §8.8, micro/full, replay-порядок, twitches, SleepReport
-│   │   ├── test_layers.py               # 11 тестов (0.10b): fast/medium/slow split, store, AST-импорты, coordinator start/stop, внешние PE
-│   │   └── test_artifact_store.py       # 7 тестов (0.10c): save/load/latest/at_version, rollback=новая версия, list, монотонность (live PG)
+│   │   ├── test_layers.py               # 12 тестов (0.10b/0.10d): split, store, AST-импорты, coordinator start/stop, coreg в medium-цикле, внешние PE
+│   │   ├── test_artifact_store.py       # 7 тестов (0.10c): save/load/latest/at_version, rollback=новая версия, list, монотонность (live PG)
+│   │   ├── test_daemon.py               # 3 теста (0.10d): Daemon start/stop/is_running guard (без БД, без потоков)
+│   │   └── test_in_memory_store.py      # 9 тестов (0.10d): in-memory store read_at/history/count/pe=None/debug-rollback
 │   └── integration/
 │       ├── __init__.py
-│       └── test_facade.py               # 5 тестов (0.10c): tick/fast_tick/observe фасада, medium-only, h2 от fast (без БД, моки)
+│       ├── test_facade.py               # 6 тестов (0.10c/0.10d): tick/fast_tick/observe фасада, medium-only, h2 от fast, PE без протечек (без БД, моки)
+│       └── test_phase0_diad.py          # 12 тестов (0.10d): полный pipeline, separation/repair, gating, PE в БД (1 live PG), предсказательные цели
 └── scripts/
     ├── check_substrate_availability.py  # Предполётный чек субстрата (0.6a; ручной, не pytest)
     ├── monitor_interoception.py         # Живой монитор интероцепции (0.6b, реальное железо)
