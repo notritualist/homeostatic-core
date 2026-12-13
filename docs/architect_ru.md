@@ -1,6 +1,6 @@
 # Архитектура homeostatic-core
 
-Текущее состояние: Фаза 0, этап 0.7 завершён — gains (7 усилений: цели/шаг/точки применения, обязательный +1 в g1/g2; GainStats), valence (compute + replay_priority), modes (гейт с гистерезисом, немедленный PROTECTION при Tier 0 нарушении, allowed_actions, layer_schedule); 41 новый тест (139 всего). Пакет 0.1.0. Интероцепция (0.6) завершена; контроллер/щит ещё впереди.
+Текущее состояние: Фаза 0, этап 0.8 завершён — gains, valence, modes (0.7) и coregulation (0.8): доверенные каналы, separation по реальному времени, proximity-экспонента, repair, интернализация (initial_support → target_support), breach живёт в trust; 11 новых тестов (150 всего). Пакет 0.1.0. Этап 0.9 (контроллер/щит) ещё впереди.
 
 homeostatic-core/
 ├── pyproject.toml                 # Метаданные пакета, setuptools src-layout, pytest
@@ -40,9 +40,11 @@ homeostatic-core/
 │       ├── gains.py               # Система усилений (0.7): 7 целей/шаг (§4.2), применение (§4.3), GainStats
 │       ├── valence.py             # Валентность (0.7): compute() + replay_priority() (§5)
 │       ├── modes.py               # Гейт режимов (0.7): гистерезис, немедленный PROTECTION при нарушении (§6)
+│       ├── coregulation.py        # Ко-регуляция (0.8): каналы, separation/trust, repair, интернализация
 │       ├── configs/
 │       │   ├── genome.yaml        # Геном ядра: Tier 0/1/2 + ontogeny (дословно §10.2)
-│       │   └── interoception_config.yaml  # Датчики (0.6): servers, criticality, type_pattern, fallback
+│       │   ├── interoception_config.yaml  # Датчики (0.6): servers, criticality, type_pattern, fallback
+│       │   └── coregulation_config.yaml   # Ко-регуляция (0.8): caregivers, separation, proximity, trust, breach, repair
 │       ├── interoception/         # Реальные датчики субстрата (0.6)
 │       │   ├── __init__.py        # Публичный API: normalize, InteroceptionManager, драйверы
 │       │   ├── manager.py         # InteroceptionManager: poll→normalize→aggregate→h_t, margin, time_fn
@@ -60,7 +62,8 @@ homeostatic-core/
 │       │       └── instrumented.py     # model_latency (llm_bridge, missing на 0.6b)
 │       └── debug/                 # Отладочные помощники (не в prod)
 │           ├── __init__.py
-│           └── substrate_simulator.py  # SubstrateSimulator: 7 сценариев + фейковые драйверы
+│           ├── substrate_simulator.py  # SubstrateSimulator: 7 сценариев + фейковые драйверы
+│           └── caregiver_simulator.py  # CaregiverSimulator (0.8): contact/separation/breach
 ├── tests/
 │   ├── __init__.py
 │   └── unit/
@@ -74,7 +77,8 @@ homeostatic-core/
 │       ├── test_interoception.py       # 24 item (17 функций + 7 сценариев), без БД
 │       ├── test_gains.py               # 22 теста: цели, шаг, точки применения, клип
 │       ├── test_valence.py             # 8 тестов: compute + replay priority
-│       └── test_modes.py               # 11 тестов: гистерезис, allowed_actions, schedule
+│       ├── test_modes.py               # 11 тестов: гистерезис, allowed_actions, schedule
+│       └── test_coregulation.py        # 11 тестов: каналы, separation/trust, интернализация
 └── scripts/
     ├── check_substrate_availability.py  # Предполётный чек субстрата (0.6a; ручной, не pytest)
     └── monitor_interoception.py         # Живой монитор интероцепции (0.6b, реальное железо)

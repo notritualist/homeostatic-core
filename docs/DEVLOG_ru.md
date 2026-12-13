@@ -1,5 +1,15 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — Фаза 0, этап 0.8 «Ко-регуляция»
+
+- `coregulation.py`: `TrustedChannel` (data-only, 5 полей) + внутренний `_ChannelState` + `CoregulationManager` (register/on_contact/on_separation/on_breach/reactivate/update/needs_repair/repair_action/regulatory_support/advance_internalization/internalization/channel_snapshot/log_event).
+- Динамика по РЕАЛЬНОМУ времени (`now_ts`, секунды): separation линейно вверх, proximity экспоненциально вниз; `update` иммутабелен (возвращает `replace(h, ...)`), агрегаты `sep=min`, `prox=max`, `trust=mean`.
+- `breach` живёт в `trust`: `ĝ⁶ = f1·coreg_trust·coreg_proximity` (множитель `(1−breach)` убран в `gains.py`). `breach_count` — float-диагностика, затухает.
+- `is_active`/`reactivate`: разрыв не останавливает время; контакт на неактивном канале запрещён. `needs_repair` True только если ВСЕ caregivers далеко.
+- `regulatory_support` использует `initial_support`: `support = initial + (target−initial)·I` (§8.6 обновлён). `advance_internalization(..., tick)` — окна пластичности по тикам.
+- `configs/coregulation_config.yaml` — новая схема (§10.2b); `debug/caregiver_simulator.py`; `tests/unit/test_coregulation.py` — 11 тестов (без БД).
+- Проверки: `pytest tests/unit/test_coregulation.py -q` → `11 passed`; `pytest tests/ -q` → `150 passed`.
+
 ## 2026-12-13 — Фаза 0, этап 0.7 «Gains, Valence, Modes»
 
 - `gains.py`: `GainSystem`/`GainStats` — 7 целей по §4.2 (g1/g2 с обязательным +1, g3–g7 без), `step` с клипом по tau, точки применения §4.3 (`apply_to_learning_rate` вместо `apply_to_policy_rate`; порог действия — деление), тонкий `log`. `GainStats.t_stable` хранится уже нормализованным в [0,1] (сырые тики насыщали бы inhibition_gain).

@@ -1,0 +1,33 @@
+# /src/homeostatic_core/configs/coregulation_config.yaml
+# Ко-регуляция (этап 0.8): доверенные каналы, сепарация, починка, интернализация.
+# Конфиг ЯДРА — лежит рядом с genome.yaml и interoception_config.yaml.
+# Динамика separation/proximity идёт по РЕАЛЬНОМУ времени (now_ts, секунды),
+# а не по тикам: медленный fast-интервал не должен «растягивать» сепарацию.
+version: 1
+
+caregivers:
+  # Надёжность по умолчанию, если register_caregiver вызван без явного значения.
+  # Это же значение — стартовый trust канала (initial_reliability).
+  default_reliability: 0.80
+  reliability_min: 0.10       # trust не опускается ниже (пол после breach)
+  reliability_max: 1.00       # trust не поднимается выше (потолок = reliability канала)
+
+separation:
+  rate_per_sec: 0.005         # без контакта separation растёт линейно (пол 0, потолок 1.0)
+  reset_on_contact: true      # при on_contact → separation = 0
+  threshold_repair: 0.50      # needs_repair, когда separation канала > 0.50
+
+proximity:
+  decay_per_sec: 0.010        # без контакта proximity падает экспоненциально: exp(-decay·dt)
+  boost_on_contact: 1.00      # при on_contact → proximity = 1.00
+  initial: 1.00               # proximity канала при register_caregiver
+
+trust:
+  update_rate: 0.10           # EMA-шаг trust к reliability на on_contact
+  penalty_on_breach: 0.15     # падение trust за один breach (пол = reliability_min)
+
+breach:
+  decay_per_sec: 0.0005       # breach_count — float, медленно «забывается» (пол 0)
+
+repair:
+  action: "query_user"        # действие, которое возвращает repair_action()

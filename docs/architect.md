@@ -1,6 +1,6 @@
 # homeostatic-core architecture
 
-Current state: Phase 0, stage 0.7 complete — gains (7-gain targets/step/application points with the mandatory +1 on g1/g2; GainStats), valence (compute + replay_priority), modes (hysteresis gate, immediate PROTECTION on a Tier 0 violation, allowed actions, layer schedule); 41 new tests (139 total). Package version 0.1.0. Interoception (0.6) is complete; controller/shield not written yet.
+Current state: Phase 0, stage 0.8 complete — gains, valence, modes (0.7) and coregulation (0.8): trusted channels, real-time separation, exponential proximity, repair, internalization (initial_support -> target_support), breach lives in trust; 11 new tests (150 total). Package version 0.1.0. Stage 0.9 (controller/shield) is next.
 
 homeostatic-core/
 ├── pyproject.toml                 # Package metadata, setuptools src-layout, pytest
@@ -40,9 +40,11 @@ homeostatic-core/
 │       ├── gains.py               # Gain system (0.7): 7-gain targets/step (§4.2), application (§4.3), GainStats
 │       ├── valence.py             # Valence (0.7): compute() + replay_priority() (§5)
 │       ├── modes.py               # Mode gate (0.7): hysteresis, immediate PROTECTION on violation, layer_schedule (§6)
+│       ├── coregulation.py        # Co-regulation (0.8): channels, separation/trust, repair, internalization
 │       ├── configs/
 │       │   ├── genome.yaml        # Core genome: Tier 0/1/2 + ontogeny (verbatim §10.2)
-│       │   └── interoception_config.yaml  # Sensors (0.6): servers, criticality, type_pattern, fallback
+│       │   ├── interoception_config.yaml  # Sensors (0.6): servers, criticality, type_pattern, fallback
+│       │   └── coregulation_config.yaml   # Co-regulation (0.8): caregivers, separation, proximity, trust, breach, repair
 │       ├── interoception/         # Real substrate sensors (0.6)
 │       │   ├── __init__.py        # Public API: normalize, InteroceptionManager, drivers
 │       │   ├── manager.py         # InteroceptionManager: poll→normalize→aggregate→h_t, margin, time_fn
@@ -60,7 +62,8 @@ homeostatic-core/
 │       │       └── instrumented.py     # model_latency (llm_bridge, missing on 0.6b)
 │       └── debug/                 # Debug-only helpers (not in production)
 │           ├── __init__.py
-│           └── substrate_simulator.py  # SubstrateSimulator: 7 scenarios + fake drivers
+│           ├── substrate_simulator.py  # SubstrateSimulator: 7 scenarios + fake drivers
+│           └── caregiver_simulator.py  # CaregiverSimulator (0.8): contact/separation/breach
 ├── tests/
 │   ├── __init__.py
 │   └── unit/
@@ -74,7 +77,8 @@ homeostatic-core/
 │       ├── test_interoception.py       # 24 items (17 functions + 7 scenarios), DB-free
 │       ├── test_gains.py               # 22 gain tests: targets, step, application points, clipping
 │       ├── test_valence.py             # 8 valence tests: compute + replay priority
-│       └── test_modes.py               # 11 mode tests: hysteresis, allowed actions, schedule
+│       ├── test_modes.py               # 11 mode tests: hysteresis, allowed actions, schedule
+│       └── test_coregulation.py        # 11 tests: channels, separation/trust, internalization
 └── scripts/
     ├── check_substrate_availability.py  # Substrate pre-flight check (0.6a; manual, not pytest)
     └── monitor_interoception.py         # Live interoception monitor (0.6b, real substrate)

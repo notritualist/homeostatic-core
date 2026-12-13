@@ -174,12 +174,10 @@ class GainSystem:
         target_threat = min(1.0, max(0.0, target_threat))
 
         # --- g6: привязанность (вес доверенного канала). Без +1. ---
-        # breach на 0.7 всегда 0.0: модуля coregulation ещё нет (0.8).
+        # breach живёт в trust: on_breach уменьшает coreg_trust, поэтому отдельный
+        # множитель (1 - breach) не нужен (§4.2, уточнение этапа 0.8).
         c6 = self._coefs["affiliation_gain"]
-        breach = 0.0
-        target_affiliation = (
-            c6["f1"] * h.coreg_trust * h.coreg_proximity * (1.0 - breach)
-        )
+        target_affiliation = c6["f1"] * h.coreg_trust * h.coreg_proximity
 
         # --- g7: игра / вариативность. Без +1. ---
         # 𝟙[g5 < threat_gate]: при высокой защите вариативность подавляется.

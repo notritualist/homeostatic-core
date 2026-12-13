@@ -1,5 +1,15 @@
 # Development Log (Summary)
 
+## 2026-12-13 — Phase 0, Stage 0.8 "Co-regulation"
+
+- `coregulation.py`: `TrustedChannel` (data-only, 5 fields) + internal `_ChannelState` + `CoregulationManager` (register/on_contact/on_separation/on_breach/reactivate/update/needs_repair/repair_action/regulatory_support/advance_internalization/internalization/channel_snapshot/log_event).
+- Real-time dynamics (`now_ts`, seconds): separation rises linearly, proximity decays exponentially; `update` is immutable (returns `replace(h, ...)`), aggregates `sep=min`, `prox=max`, `trust=mean`.
+- `breach` lives in `trust`: `ĝ⁶ = f1·coreg_trust·coreg_proximity` (the `(1−breach)` factor removed in `gains.py`). `breach_count` is a decaying float diagnostic.
+- `is_active`/`reactivate`: separation does not stop time; contact on an inactive channel is forbidden. `needs_repair` is True only when ALL caregivers are far.
+- `regulatory_support` consumes `initial_support`: `support = initial + (target−initial)·I` (§8.6 updated). `advance_internalization(..., tick)` — plasticity windows are tick-based.
+- `configs/coregulation_config.yaml` — new schema (§10.2b); `debug/caregiver_simulator.py`; `tests/unit/test_coregulation.py` — 11 tests (DB-free).
+- Checks: `pytest tests/unit/test_coregulation.py -q` -> `11 passed`; `pytest tests/ -q` -> `150 passed`.
+
 ## 2026-12-13 — Phase 0, Stage 0.7 "Gains, Valence, Modes"
 
 - `gains.py`: `GainSystem`/`GainStats` — 7 targets per §4.2 (g1/g2 with the mandatory +1, g3–g7 without), `step` with tau clipping, §4.3 application points (`apply_to_learning_rate` replaces `apply_to_policy_rate`; the action threshold divides), thin `log`. `GainStats.t_stable` is pre-normalised to [0,1] (raw ticks would saturate inhibition_gain).
