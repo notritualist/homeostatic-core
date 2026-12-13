@@ -1,5 +1,13 @@
 # Журнал разработки (кратко)
 
+## 2026-12-13 — Фаза 0, этап 0.10a «Endogenous»
+
+- `endogenous.py`: `EndogenousActivity(genome, state_store, training_log=None, predictor=None, self_model=None)` — эндогенная активность (§7, §8.8). Единая формула `update_sleep_pressure(sp, F_t, S_t, n_replayed)` = `clip(sp + kappa_accum·(1+min(F,f_saturation)+S) − kappa_relief_per_episode·n, 0, 1)`. `sleep_cycle(mode=STABILITY)`: PROTECTION → `_micro_sleep` (replay+consolidate+prune, без twitches), иначе `_full_sleep` (replay→twitches→consolidate→prune→recalibrate). `_replay(batch)` читает окно `state_store.history(1000)`, сортирует по `|v|·0.5^(age/1000)·(1+0)` (S=0, half_life=1000) и отрезает топ-batch; возвращает список, вызывающие пишут `replayed=len(...)`. `_twitches(g7=0.1) = max(1, floor(twitch_base·g7))`. `_prune`/`_consolidate` → 0, `_recalibrate` → 0.0 — заглушки 0.10a.
+- Главный риск — арифметика §8.8: обязательный `min(F, f_saturation)` и `kappa_relief_per_episode=0.0075` (не 0.00075). `test_sleep_pressure_bounded_in_protection` (4×500 тиков + micro-разгрузка) ловит опечатку: при 0.00075 sp растёт к 1.0.
+- `training_log.py` не существует (только `state_store`), поэтому `_replay` работает из `history()`; `StateStore.by_priority()` не добавляли. `StateRecord` без `replay_priority`/surprise → приоритет считается на месте, `S=0.0`.
+- Тесты (без БД): `tests/unit/test_endogenous.py` — 11 тестов (мок `state_store` с `history(limit)`).
+- Проверки: `pytest tests/unit/test_endogenous.py -q` → `11 passed`; `pytest tests/ -q` → `216 passed`.
+
 ## 2026-12-13 — Фаза 0, этап 0.9b «RuleController + калибровка»
 
 - `controller.py`: `RuleController(genome, gains, modes, coreg, trust, heuristic)` — `compute_F(h, gains)` (§8.1: 13 интеро-полей односторонней `4·max(0,h−0.5)²` под `tier0_intero` + ошибки полос под весами групп; `coreg_internalization` и производные поля исключены; допущение `w_source=1.0` до 0.10b). `expected_free_energy(h, a, gains)` = §8.2 с `predict(..., F=F_cur)` (WAIT корректно штрафуется при высоком F) и новым `λ_pe·PE_world`-бонусом для `call_model`/`call_internet`. `choose` перебирает `allowed_actions ∩ ACTIVE_ACTIONS` (никогда REFUSE), repair-override по `coreg.needs_repair`, ε-greedy `ε=g7`, иначе argmin G. `compute_prediction_errors(h, predicted, actual_user, actual_world)` читает только внешние исходы (принцип #22). `tick` → `(CoreAction, GainVector, Mode, F)`, `F_hat≈прошлое F`.

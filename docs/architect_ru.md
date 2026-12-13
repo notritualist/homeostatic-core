@@ -1,6 +1,6 @@
 # Архитектура homeostatic-core
 
-Текущее состояние: Фаза 0, этап 0.9b завершён — контроллер и калибровка: RuleController (compute_F по §8.1, argmin ожидаемой свободной энергии G(a) по §8.2 с PE_world-бонусом, раздельные PE_user/PE_world из внешних исходов, ε-greedy с ε=g7, один тик tick()), CalibrationTracker (два независимых EMA-канала PE_user/PE_world против внешнего референта, read-out предсказательных целей). Опирается на 0.9a: HeuristicTransition (общий со щитом), ViabilityShield, FallbackPolicy, TrustScorer. 24 новых теста (205 всего). Пакет 0.1.0. Этап 0.10a (эндогенная активность) впереди.
+Текущее состояние: Фаза 0, этап 0.10a завершён — эндогенная активность: EndogenousActivity (единая формула sleep_pressure §8.8 с насыщением min(F,f_saturation) и разгрузкой kappa_relief_per_episode·n; micro-sleep в PROTECTION без twitches; full-sleep replay→twitches→consolidate→prune→recalibrate; replay по приоритету §5 с сортировкой окна history(); twitches = max(1, floor(twitch_base·g7))). prune/consolidate/recalibrate — явные заглушки 0 на 0.10a (БД/модели появятся в 0.10c+/Фазе 1/3). 11 новых тестов (216 всего). Пакет 0.1.0. Этап 0.10b (слои и координатор) впереди.
 
 homeostatic-core/
 ├── pyproject.toml                 # Метаданные пакета, setuptools src-layout, pytest
@@ -47,6 +47,7 @@ homeostatic-core/
 │       ├── trust_scorer.py        # Доверие (0.9a): веса по {user,internet,model,self_probe}, pe_epsilon
 │       ├── controller.py          # Контроллер (0.9b): compute_F (§8.1), argmin G(a) с PE_world-бонусом (§8.2), раздельные PE, ε-greedy, tick()
 │       ├── calibration.py         # Калибровка (0.9b): два независимых EMA-канала PE_user/PE_world против внешнего референта
+│       ├── endogenous.py          # Эндогенная активность (0.10a): циклы сна, update_sleep_pressure (§8.8), replay по приоритету (§5), twitches (§4.3), заглушки prune/consolidate/recalibrate
 │       ├── configs/
 │       │   ├── genome.yaml        # Геном ядра: Tier 0/1/2 + ontogeny (дословно §10.2)
 │       │   ├── interoception_config.yaml  # Датчики (0.6): servers, criticality, type_pattern, fallback
@@ -90,7 +91,8 @@ homeostatic-core/
 │       ├── test_fallback.py             # 5 тестов: wait/query_user, пороги из генома
 │       ├── test_trust_scorer.py         # 6 тестов: per-query-type, дискрет/непрерыв, клип
 │       ├── test_controller.py           # 15 тестов: F, argmin G(a), ε-greedy, раздельные PE, PE_world-бонус, порядок C(a), tick
-│       └── test_calibration.py          # 9 тестов: два канала, сходимость, предсказательные цели, reset, внешний референт
+│       ├── test_calibration.py          # 9 тестов: два канала, сходимость, предсказательные цели, reset, внешний референт
+│       └── test_endogenous.py           # 11 тестов: sleep_pressure §8.8, micro/full, replay-порядок, twitches, SleepReport
 └── scripts/
     ├── check_substrate_availability.py  # Предполётный чек субстрата (0.6a; ручной, не pytest)
     └── monitor_interoception.py         # Живой монитор интероцепции (0.6b, реальное железо)

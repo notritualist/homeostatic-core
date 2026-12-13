@@ -1,6 +1,6 @@
 # homeostatic-core architecture
 
-Current state: Phase 0, stage 0.9b complete — controller and calibration: RuleController (compute_F per §8.1 priority weights, argmin expected free energy G(a) per §8.2 with the PE_world bonus extension, separate PE_user/PE_world from external outcomes, epsilon-greedy with epsilon = g7, one-tick tick()), CalibrationTracker (two independent PE_user/PE_world EMA channels against external referents, predictive-goal read-out). Built on 0.9a: HeuristicTransition (shared with the shield), ViabilityShield, FallbackPolicy, TrustScorer. 24 new tests (205 total). Package version 0.1.0. Stage 0.10a (endogenous) is next.
+Current state: Phase 0, stage 0.10a complete — endogenous activity: EndogenousActivity (single §8.8 sleep_pressure formula with min(F,f_saturation) saturation and kappa_relief_per_episode·n relief; micro-sleep in PROTECTION without twitches; full sleep replay→twitches→consolidate→prune→recalibrate; replay ordered by §5 priority over the history() window; twitches = max(1, floor(twitch_base·g7))). prune/consolidate/recalibrate are explicit 0 stubs on 0.10a (DB/models arrive in 0.10c+/Phase 1/3). 11 new tests (216 total). Package version 0.1.0. Stage 0.10b (layers and coordinator) is next.
 
 homeostatic-core/
 ├── pyproject.toml                 # Package metadata, setuptools src-layout, pytest
@@ -47,6 +47,7 @@ homeostatic-core/
 │       ├── trust_scorer.py        # Trust (0.9a): per-query-type weights {user,internet,model,self_probe}, pe_epsilon
 │       ├── controller.py          # RuleController (0.9b): compute_F (§8.1), argmin G(a) with PE_world bonus (§8.2), separate PE, ε-greedy, tick()
 │       ├── calibration.py         # CalibrationTracker (0.9b): independent PE_user/PE_world EMA channels against external referents
+│       ├── endogenous.py          # Endogenous activity (0.10a): sleep cycles, update_sleep_pressure (§8.8), replay by §5 priority, twitches (§4.3), prune/consolidate/recalibrate stubs
 │       ├── configs/
 │       │   ├── genome.yaml        # Core genome: Tier 0/1/2 + ontogeny (verbatim §10.2)
 │       │   ├── interoception_config.yaml  # Sensors (0.6): servers, criticality, type_pattern, fallback
@@ -90,7 +91,8 @@ homeostatic-core/
 │       ├── test_fallback.py             # 5 tests: wait/query_user, genome-driven thresholds
 │       ├── test_trust_scorer.py         # 6 tests: per-query-type, discrete/continuous, clipping
 │       ├── test_controller.py           # 15 tests: F, argmin G(a), ε-greedy, separate PE, PE_world bonus, cost order, tick
-│       └── test_calibration.py          # 9 tests: two channels, convergence, predictive goals, reset, external referent
+│       ├── test_calibration.py          # 9 tests: two channels, convergence, predictive goals, reset, external referent
+│       └── test_endogenous.py           # 11 tests: sleep_pressure §8.8, micro/full, replay order, twitches, SleepReport
 └── scripts/
     ├── check_substrate_availability.py  # Substrate pre-flight check (0.6a; manual, not pytest)
     └── monitor_interoception.py         # Live interoception monitor (0.6b, real substrate)
