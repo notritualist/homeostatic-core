@@ -5,13 +5,17 @@
 - **проблема:** `test_genome_params_consumed` проверяет лишь присутствие строкового литерала; `b2` читается, но умножается на `r_policy=0.0` → эффекта нет, тест зелёный (ложное «потребление»).
 - **`tests/unit/test_genome_params_effective.py` (новый):** мутационный страж — для каждого Phase-0 **числового** листа ±20% (связанные листья — вместе), фиксированные сценарии (healthy+наблюдения, мягкий PROTECTION по threat, реальный `InteroceptionManager`+`SubstrateSimulator`, бюджет/предсон/сепарация/колеблющийся субстрат), расширенный вектор метрик (TV действий/режимов/валентности; F/sp/threat/сны/confidence; PE-каналы, калибровка, интернализация). `layers.*` — отдельный прямой тест `fast_interval_ms`. Бюджет ≤10с (кэш YAML через `CSafeLoader`, раннее завершение при первом эффекте).
 - **`tests/known_inert.py` (новый):** реестр инертных параметров с классом (A — дефект проводки; B — пробел сценария). Тест xfail(strict=True): починят проводку — XPASS→FAIL (долг-страж).
-- **триаж g2/g3/g4 по осям:** g2 (`action_precision`, b1/b2/b3) → **класс D** (потребители `η_policy`/`θ_act` — Фаза 1/2); g3 (`arousal_gain`, c1/S_ref) — **проводка сделана** (в `observe()` при `arousal_gain>0.7` α_obs×2, §4.3), но эффект спящий (g3≤0.60 в сценариях) → **класс B**; g4 (`inhibition_gain`, d1/d2) — **класс A, отложено**: g4-dwell (§4.3) проверен и ломает §8.3-сходимость (F-пол 0.113>0.1, sigma_user/world замерзают) → нужен boot/exploration-policy.
+- **ложный аттрактор STABILITY (Эшби) — исправлен (d):** агрегат E_band<0.15 при ОДНОЙ essential variable вне полосы (`sigma_user=0.9`, ρ=0.09) держал STABILITY, где `query_user` недоступен → переменная застревала (замер: σ=0.90, F=0.099). Новый `tier_1.modes.exploration_unresolved_ticks: 50` + счётчик в `ModeSystem` (`any(ρ>0)`) форсируют EXPLORATION; `metadata.unresolved` для аудита.
+- **g2 (b1/b2/b3) → класс D** (phase_gate 1; потребители `θ_act`/`η_policy` — Фаза 1/2; b1 `avg_delta_plus` — заготовка Фазы 1).
+- **g3 (c1/S_ref) — проводка сделана** (`observe()`: arousal>0.7 → α_obs×2, §4.3). С g4-dwell `c1` ожил (g3→ĝ⁴→dwell); `S_ref` — класс B.
+- **g4 (d1/d2) — FIXED вариантом A:** `dwell = max(min_dwell_ticks, 1+⌊10·g4⌋)`, включён ПОСЛЕ (d).
 - **прочий класс A:** `pe_calibration_window`, `initial_internet`, `separation_repair_threshold`, `pe_user_smoothing`, `sigma_self/world.{initial,target}_support` (`regulatory_support` не зовётся).
-- **класс B:** `lambda_affiliation`, `micro_sleep_force_delta`, `c1/S_ref` — нужен отдельный детерминированный сценарий.
-- **`genome.yaml`:** `phase_gate` — `action_precision.b1/b2/b3 → 1` (весь g2 в Фазу 1/2) и `max_candidates → 2` (LLM-пропозер §0.7). `c1/S_ref`/`d1/d2` НЕ вносились (есть потребители Фазы 0).
-- **тесты:** `pytest tests/` → **355 passed, 14 xfailed**; новый файл — **49 passed, 14 xfailed** за ~9.6с.
+- **класс B:** `S_ref`, `lambda_affiliation`, `micro_sleep_force_delta` — нужен отдельный детерминированный сценарий.
+- **критерий #24 ужесточён:** `final_F<0.01` И ни один сетпоинт не вне полосы в конце (здоровая диада: F=0.0, out={}).
+- **`genome.yaml`:** `phase_gate` b1/b2/b3→1, `max_candidates→2`; `modes.exploration_unresolved_ticks: 50`.
+- **тесты:** `pytest tests/` → **363 passed, 11 xfailed**; новый файл — **53 passed, 11 xfailed** за ~9.4с.
 - **A4-оговорка:** абляция «заморозка всех gains» PASS засчитан за счёт g1/g5/g6/g7 и не проверяет причинность отдельных осей.
-- **не делалось:** g4-dwell откачен (нужен boot/exploration-policy); g3-удвоение включено, но не наблюдаемо (нужен high-surprise сценарий); расщепление A4 — отдельный этап.
+- **не делалось:** `S_ref`/`lambda_affiliation`/`micro_sleep_force_delta` — класс B (нужен сценарий); расщепление A4 — отдельный этап.
 
 ## 2026-12-13 — P1: chi_contradictions убран из Tier 0 (Фаза 3)
 

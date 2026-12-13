@@ -202,6 +202,11 @@ class RuleController:
         """
         return self._coreg
 
+    @property
+    def modes(self) -> "ModeSystem":
+        """ModeSystem — только чтение (для metadata.unresolved, §6)."""
+        return self._modes
+
     # ------------------------------------------------------------------
     # Свободная энергия (§8.1)
     # ------------------------------------------------------------------

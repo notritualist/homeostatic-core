@@ -182,6 +182,17 @@ class MediumLayer:
             return None
         return coreg.internalization_detail()
 
+    def _unresolved_detail(self) -> Optional[dict[str, object]]:
+        """Диагностика хронического привода (§6) для metadata.
+
+        Берём у контроллера ModeSystem (public property ``modes``). У моков
+        свойства нет — возвращаем None, metadata просто не содержит поле.
+        """
+        modes = getattr(self._controller, "modes", None)
+        if modes is None or not hasattr(modes, "unresolved_details"):
+            return None
+        return modes.unresolved_details()
+
     # ------------------------------------------------------------------
     # Внешние ошибки предсказания (§0.8, §8.9)
     # ------------------------------------------------------------------
@@ -406,6 +417,9 @@ class MediumLayer:
             # восстанавливает _I без отдельной персистенции производного
             # артефакта. У моков поле None (см. _coreg_internalization_detail).
             "internalization_detail": self._coreg_internalization_detail(),
+            # Хронический привод (§6): сколько тиков и какие переменные непрерывно
+            # вне полосы — для аудита и оценки «слепоты» STABILITY.
+            "unresolved": self._unresolved_detail(),
             "slept": sleep_report is not None,
         }
         if sleep_report is not None:

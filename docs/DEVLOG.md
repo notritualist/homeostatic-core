@@ -5,13 +5,17 @@
 - **problem:** `test_genome_params_consumed` only checks that a string literal is present; `b2` is read but multiplied by `r_policy=0.0` → no effect, test still green (false "consumed").
 - **`tests/unit/test_genome_params_effective.py` (new):** mutation guard — for every Phase-0 **numeric** leaf, ±20% (linked leaves together), fixed scenarios (healthy+observations, soft/threshold PROTECTION, real `InteroceptionManager`+`SubstrateSimulator`, budget/sleep/separation/varying substrate), extended metric vector (TV of actions/modes/valence; F/sp/threat/dreams/confidence; PE channels, calibration, internalization). `layers.*` — a dedicated direct `fast_interval_ms` test. Runtime ≤10s (YAML cache via `CSafeLoader`, early exit on first effect).
 - **`tests/known_inert.py` (new):** registry of inert params with a triage class (A — wiring defect; B — scenario gap). The test xfails them with `strict=True` (debt guard: once wired, XPASS→FAIL).
-- **g2/g3/g4 triaged by axis:** g2 (`action_precision`, b1/b2/b3) → **class D** (consumers `η_policy`/`θ_act` are Phase 1/2); g3 (`arousal_gain`, c1/S_ref) — **wired** (`observe()` doubles α_obs when `arousal_gain>0.7`, §4.3) but dormant (g3≤0.60 in scenarios) → **class B**; g4 (`inhibition_gain`, d1/d2) — **class A, deferred**: g4-dwell (§4.3) was verified to break §8.3 convergence (F floor 0.113>0.1, sigma_user/world frozen) → needs a boot/exploration policy.
+- **false STABILITY attractor (Ashby) — fixed via (d):** aggregate E_band<0.15 with ONE essential variable out of band (`sigma_user=0.9`, ρ=0.09) held STABILITY, where `query_user` is unavailable → the variable stuck (measured: σ=0.90, F=0.099). New `tier_1.modes.exploration_unresolved_ticks: 50` + a `ModeSystem` counter (`any(ρ>0)`) forces EXPLORATION; `metadata.unresolved` for audit.
+- **g2 (b1/b2/b3) → class D** (phase_gate 1; consumers `θ_act`/`η_policy` are Phase 1/2; b1 `avg_delta_plus` is a Phase-1 prep).
+- **g3 (c1/S_ref) — wired** (`observe()` doubles α_obs when arousal>0.7, §4.3). With g4-dwell, `c1` became alive (g3→ĝ⁴→dwell); `S_ref` is class B.
+- **g4 (d1/d2) — FIXED via variant A:** `dwell = max(min_dwell_ticks, 1+⌊10·g4⌋)`, enabled AFTER (d).
 - **other class A:** `pe_calibration_window`, `initial_internet`, `separation_repair_threshold`, `pe_user_smoothing`, `sigma_self/world.{initial,target}_support` (`regulatory_support` never called).
-- **class B:** `lambda_affiliation`, `micro_sleep_force_delta`, `c1/S_ref` — need a dedicated deterministic scenario.
-- **`genome.yaml`:** `phase_gate` — `action_precision.b1/b2/b3 → 1` (all of g2 into Phase 1/2) and `max_candidates → 2` (LLM proposer §0.7). `c1/S_ref`/`d1/d2` were NOT phase-gated (they have Phase-0 consumers).
-- **tests:** `pytest tests/` → **355 passed, 14 xfailed**; new file — **49 passed, 14 xfailed** in ~9.6s.
+- **class B:** `S_ref`, `lambda_affiliation`, `micro_sleep_force_delta` — need a dedicated deterministic scenario.
+- **criterion #24 tightened:** `final_F<0.01` AND no setpoint out of band at the end (healthy dyad: F=0.0, out={}).
+- **`genome.yaml`:** `phase_gate` b1/b2/b3→1, `max_candidates→2`; `modes.exploration_unresolved_ticks: 50`.
+- **tests:** `pytest tests/` → **363 passed, 11 xfailed**; new file — **53 passed, 11 xfailed** in ~9.4s.
 - **A4 caveat:** the "freeze all gains" ablation passes on g1/g5/g6/g7 and does not verify the causality of individual axes.
-- **not done:** g4-dwell reverted (needs boot/exploration policy); g3-doubling wired but unobservable (needs a high-surprise scenario); A4 split — separate stage.
+- **not done:** `S_ref`/`lambda_affiliation`/`micro_sleep_force_delta` — class B (need a scenario); A4 split — separate stage.
 
 ## 2026-12-13 — P1: chi_contradictions removed from Tier 0 (Phase 3)
 

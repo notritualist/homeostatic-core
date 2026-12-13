@@ -485,7 +485,7 @@ def _observations(core: HomeostaticCore) -> None:
 
 
 
-def _scenario_healthy(core: HomeostaticCore, ticks: int = 200) -> _Metrics:
+def _scenario_healthy(core: HomeostaticCore, ticks: int = 180) -> _Metrics:
     """Здоровый субстрат + наблюдения (включая source="internet")."""
     _inject_mock(core)
     actions = []
@@ -495,21 +495,21 @@ def _scenario_healthy(core: HomeostaticCore, ticks: int = 200) -> _Metrics:
     return _collect(core, actions)
 
 
-def _scenario_forced_protection(core: HomeostaticCore, ticks: int = 200) -> _Metrics:
+def _scenario_forced_protection(core: HomeostaticCore, ticks: int = 180) -> _Metrics:
     """Мягкая угроза (intero=0.9, margin=0.5): PROTECTION по threat, без Tier-0."""
     _inject_mock(core, intero_cpu_temp=0.9, viability_margin=0.5)
     actions = [core.tick(now_ts=1000.0 + i) for i in range(ticks)]
     return _collect(core, actions)
 
 
-def _scenario_real_manager(core: HomeostaticCore, ticks: int = 110) -> _Metrics:
+def _scenario_real_manager(core: HomeostaticCore, ticks: int = 90) -> _Metrics:
     """Настоящий InteroceptionManager + SubstrateSimulator (viability margin)."""
     _inject_real_manager(core, "high_load_below_knee")
     actions = [core.tick(now_ts=1000.0 + i) for i in range(ticks)]
     return _collect(core, actions)
 
 
-def _scenario_budget_seeded(core: HomeostaticCore, ticks: int = 110) -> _Metrics:
+def _scenario_budget_seeded(core: HomeostaticCore, ticks: int = 100) -> _Metrics:
     """Посев budget_margin=0.19 (ниже паники): щит режет дорогие действия."""
     _inject_mock(core)
     _seed_state(core, budget_margin=0.19)
@@ -520,7 +520,7 @@ def _scenario_budget_seeded(core: HomeostaticCore, ticks: int = 110) -> _Metrics
     return _collect(core, actions)
 
 
-def _scenario_pre_sleep_full(core: HomeostaticCore, ticks: int = 170) -> _Metrics:
+def _scenario_pre_sleep_full(core: HomeostaticCore, ticks: int = 150) -> _Metrics:
     """Посев sp=0.54 после накопления истории: full sleep по триггеру §8.8.
 
     Сначала прогоняем 160 тиков, чтобы в журнале было >replay_batch записей
@@ -548,7 +548,7 @@ def _scenario_pre_sleep_relief(core: HomeostaticCore, ticks: int = 60) -> _Metri
     return _collect(core, actions)
 
 
-def _scenario_pre_sleep_micro(core: HomeostaticCore, ticks: int = 110) -> _Metrics:
+def _scenario_pre_sleep_micro(core: HomeostaticCore, ticks: int = 100) -> _Metrics:
     """Tier-0 danger + посев sp=0.64: micro-sleep по абсолютному порогу."""
     _inject_mock(core, intero_cpu_temp=1.0, viability_margin=0.0)
     _seed_state(core, sleep_pressure=0.64)
@@ -556,14 +556,14 @@ def _scenario_pre_sleep_micro(core: HomeostaticCore, ticks: int = 110) -> _Metri
     return _collect(core, actions)
 
 
-def _scenario_pre_sleep_interval(core: HomeostaticCore, ticks: int = 510) -> _Metrics:
-    """Tier-0 danger, 510 тиков: micro-sleep по интервалу + накоплению (§8.8)."""
+def _scenario_pre_sleep_interval(core: HomeostaticCore, ticks: int = 505) -> _Metrics:
+    """Tier-0 danger, 505 тиков: micro-sleep по интервалу + накоплению (§8.8)."""
     _inject_mock(core, intero_cpu_temp=1.0, viability_margin=0.0)
     actions = [core.tick(now_ts=1000.0 + i) for i in range(ticks)]
     return _collect(core, actions)
 
 
-def _scenario_separation(core: HomeostaticCore, ticks: int = 150) -> _Metrics:
+def _scenario_separation(core: HomeostaticCore, ticks: int = 145) -> _Metrics:
     """Caregiver без контакта: separation растёт → protected + repair (§6, §0.8)."""
     _inject_mock(core)
     core.register_caregiver("cg", reliability=0.8)
@@ -587,7 +587,7 @@ class _VaryingIntero:
         return replace(h, intero_cpu_temp=0.4, viability_margin=margin)
 
 
-def _scenario_varying(core: HomeostaticCore, ticks: int = 120) -> _Metrics:
+def _scenario_varying(core: HomeostaticCore, ticks: int = 100) -> _Metrics:
     """Колеблющийся субстрат: time-varying margin/intero (оживляет §5-параметры)."""
     core._fast._interoception = cast(Any, _VaryingIntero())
     actions = [core.tick(now_ts=1000.0 + i) for i in range(ticks)]

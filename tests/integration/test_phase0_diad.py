@@ -338,9 +338,22 @@ def test_stability_reached_at_rest() -> None:
     final_f = f_trace[-1]
     # 1) Младенец стартует в неопределённости → boot-F заметно больше нуля.
     assert boot_f > 0.1
-    # 2) В покое свободная энергия почти обнуляется (тренд, не абсолют).
-    assert final_f < 0.1
+    # 2) Критерий #24 ужесточён: F не просто падает, а → 0 (ранее 0.113 проходило
+    #    через порог 0.1 и прятало ловушку STABILITY).
+    assert final_f < 0.01
     assert final_f < boot_f * 0.5
+    # 2b) Сходимость по КАЖДОЙ переменной (§6, Эшби): в конце ни один сетпоинт не
+    #     вне полосы — агрегат не «прячет» одну essential variable.
+    from homeostatic_core.invariants import band_errors
+
+    final_out = {
+        name: rho
+        for name, rho in band_errors(
+            core.get_state(), core._genome.get_setpoints()
+        ).items()
+        if rho > 0.0
+    }
+    assert not final_out, f"setpoints still out of band at rest: {final_out}"
     # 3) STABILITY доминирует; настоящего EXPLORATION-ада нет.
     stability = sum(1 for mode in modes if mode == Mode.STABILITY)
     assert stability > len(modes) * 0.5
@@ -423,3 +436,45 @@ def test_predictive_goals_tracked() -> None:
     # Значения — это целевые переменные из h (read-out, не само-оценка).
     assert goals["world_model_accuracy"] == pytest.approx(h.sigma_world)
     assert goals["self_model_accuracy"] == pytest.approx(h.sigma_self)
+
+
+# ----------------------------------------------------------------------
+# 13. Хронический привод §6 (Эшби): одна essential variable вне полосы чинится
+# ----------------------------------------------------------------------
+def test_chronic_drive_repairs_single_out_of_band_variable() -> None:
+    """Одна переменная вне полосы (E_band<0.15) всё равно чинится через EXPLORATION.
+
+    Ловушка прежнего зелёного кода: всё в полосе, кроме ``sigma_user=0.9``
+    (rho=0.09 < exploration_error_threshold=0.15). Агрегат ниже порога → STABILITY,
+    где ``query_user`` недоступен → переменная застревала (Эшби: агрегат
+    жертвует одной essential variable). Хронический привод (счётчик по КАЖДОЙ
+    переменной) через ``exploration_unresolved_ticks`` открывает EXPLORATION.
+    """
+    from homeostatic_core.types import GainVector, PredictionError
+
+    core = HomeostaticCore(prod_mode=False)
+    core.register_caregiver("cg", reliability=0.8)
+    _inject_intero(core)  # здоровый субстрат
+    h0 = StateVector(
+        sigma_self=0.3, sigma_user=0.9, sigma_world=0.3,
+        kappa_calibration=0.05, chi_contradictions=0.0, sigma_meta=0.4,
+        budget_margin=1.0, sleep_pressure=0.0, viability_margin=1.0,
+        coreg_proximity=1.0, coreg_trust=0.8, coreg_separation=0.0,
+        proprio_ownership_error=0.0, proprio_agency_confidence=0.5,
+    )
+    core._state_store.write(
+        0, h0, GainVector(), 0.0, Valence(0.0, ValenceLabel.NEUTRAL),
+        Mode.STABILITY, PredictionError(), "medium", metadata={"seed": True},
+    )
+    modes: list[Mode] = []
+    for i in range(200):
+        if i % 5 == 0:
+            core.notify_contact("cg")
+        core.tick(now_ts=1000.0 + i)
+        modes.append(core.get_mode())
+
+    assert core.get_state().sigma_user <= 0.60, (
+        "единственная переменная вне полосы не починена (ловушка Эшби)"
+    )
+    assert Mode.EXPLORATION in modes
+

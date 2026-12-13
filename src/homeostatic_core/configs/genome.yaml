@@ -92,6 +92,11 @@ tier_1:
     protection_separation_threshold: 0.70
     exploration_error_threshold: 0.15
     min_dwell_ticks: 3
+    # Хронический привод §6 (Эшби): если хоть ОДНА essential variable вне полосы
+    # непрерывно столько medium-тиков — форсировать EXPLORATION, даже когда
+    # АГРЕГАТ E_band ниже порога (иначе одна переменная приносится в жертву).
+    # 50 medium-тиков = 100 с. Анти-чаттер: фильтр от транзиентов.
+    exploration_unresolved_ticks: 50
 
   controller:
     alpha_observation: 0.30

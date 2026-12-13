@@ -642,6 +642,15 @@ class GenomeRegistry:
             if not isinstance(tier_1.get(section), dict):
                 errors.append(f"tier_1.{section} must be a mapping")
 
+        # Хронический привод §6: порог "одна переменная вне полосы N тиков" > 0.
+        modes = tier_1.get("modes")
+        if isinstance(modes, dict):
+            unresolved = _number_or_none(modes.get("exploration_unresolved_ticks"))
+            if unresolved is None or unresolved <= 0:
+                errors.append(
+                    "tier_1.modes.exploration_unresolved_ticks must be positive"
+                )
+
     def _validate_controller(
         self, errors: list[str], tier_1: dict[str, Any]
     ) -> None:

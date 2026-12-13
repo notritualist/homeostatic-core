@@ -49,7 +49,8 @@ def _in_band_h() -> StateVector:
 
 
 def _no_threat() -> GainVector:
-    return GainVector(threat_gain=0.0)
+    # inhibition_gain=0.2 → dwell = max(3, 1+⌊10·0.2⌋) = 3 (как в старых тестах).
+    return GainVector(threat_gain=0.0, inhibition_gain=0.2)
 
 
 def test_protection_on_violation(genome):
@@ -60,9 +61,9 @@ def test_protection_on_violation(genome):
 
 
 def test_protection_on_high_threat(genome):
-    """threat > 0.5 (мягкий порог) → PROTECTION только после min_dwell=3 тиков."""
+    """threat > 0.5 (мягкий порог) → PROTECTION после dwell = max(3, 1+⌊10·g4⌋)=3."""
     system = ModeSystem(genome)
-    h, g = _in_band_h(), GainVector(threat_gain=0.6)
+    h, g = _in_band_h(), GainVector(threat_gain=0.6, inhibition_gain=0.2)
     assert system.evaluate(h, g, []) == Mode.STABILITY
     assert system.evaluate(h, g, []) == Mode.STABILITY
     assert system.evaluate(h, g, []) == Mode.PROTECTION
@@ -104,7 +105,7 @@ def test_hysteresis_prevents_flapping(genome):
     """Точная последовательность: 2 тика не переключают, 3-й переключает."""
     system = ModeSystem(genome)
     h_n, g_n = _in_band_h(), _no_threat()
-    h_t, g_t = _in_band_h(), GainVector(threat_gain=0.6)
+    h_t, g_t = _in_band_h(), GainVector(threat_gain=0.6, inhibition_gain=0.2)
 
     assert system.evaluate(h_n, g_n, []) == Mode.STABILITY   # ticks=1
     assert system.evaluate(h_t, g_t, []) == Mode.STABILITY   # counter=1
@@ -116,6 +117,54 @@ def test_hysteresis_prevents_flapping(genome):
     assert system.evaluate(h_n, g_n, []) == Mode.PROTECTION  # counter=2
     assert system.evaluate(h_n, g_n, []) == Mode.STABILITY   # counter=3 → смена
     assert system.ticks_in_current == 1
+
+
+def _ticks_to_protection(genome, inhibition_gain: float) -> int:
+    """Сколько evaluate(threat=0.6) нужно до PROTECTION при данном g4."""
+    system = ModeSystem(genome)
+    h, g = _in_band_h(), GainVector(threat_gain=0.6, inhibition_gain=inhibition_gain)
+    for n in range(1, 40):
+        if system.evaluate(h, g, []) == Mode.PROTECTION:
+            return n
+    return -1
+
+
+def test_dwell_ticks_modulated_by_g4(genome):
+    """dwell = max(min_dwell_ticks, 1+⌊10·g4⌋): g4=0→3 (пол), 0.2→3, 0.5→6, 1.0→11."""
+    assert _ticks_to_protection(genome, 0.0) == 3    # пол min_dwell_ticks
+    assert _ticks_to_protection(genome, 0.2) == 3
+    assert _ticks_to_protection(genome, 0.5) == 6
+    assert _ticks_to_protection(genome, 1.0) == 11
+
+
+def test_dwell_floor_boundary(genome):
+    """⌊10·g4⌋ скачет на границе: g4=0.4996 → dwell 5, g4=0.5 → dwell 6."""
+    assert _ticks_to_protection(genome, 0.4996) == 5
+    assert _ticks_to_protection(genome, 0.5) == 6
+
+
+def test_chronic_drive_opens_exploration(genome):
+    """Одна переменная вне полосы (E_band<0.15) → через unresolved_ticks → EXPLORATION.
+
+    Эшби: агрегатный порог не должен жертвовать одной essential variable. Даже
+    если sigma_user один вне полосы (rho=0.09<0.15), счётчик хронического привода
+    форсирует EXPLORATION, где query_user может её починить.
+    """
+    system = ModeSystem(genome)
+    n = int(genome.get_mode_params()["exploration_unresolved_ticks"])
+    h = replace(_in_band_h(), sigma_user=0.9)            # rho=0.09 < 0.15
+    g = GainVector(threat_gain=0.0, inhibition_gain=0.2)  # dwell = 3
+
+    # Сначала агрегат ниже порога → STABILITY (ловушка в старом коде).
+    assert system.evaluate(h, g, []) == Mode.STABILITY
+    assert system.evaluate(h, g, []) == Mode.STABILITY
+
+    # После unresolved_ticks (+dwell) — EXPLORATION по хроническому приводу.
+    mode = Mode.STABILITY
+    for _ in range(n + 6):
+        mode = system.evaluate(h, g, [])
+    assert mode == Mode.EXPLORATION
+    assert "sigma_user" in system.unresolved_details()["fields"]
 
 
 def test_allowed_actions_uses_active_actions(genome):

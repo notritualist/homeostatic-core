@@ -5,22 +5,26 @@ Mode system: the discrete gate between PROTECTION / EXPLORATION / STABILITY.
 
 ModeSystem maps threat, band error and violations to one of three modes per §6.
 Soft transitions (threat > 0.5, separation > 0.7, band error > 0.15) require the
-new condition to hold for min_dwell_ticks consecutive ticks (hysteresis against
-flapping). A Tier 0 violation, by contrast, switches to PROTECTION immediately:
-real danger must not wait for the dwell window. The system also exposes the
-allowed actions, the layer schedule and the raw stability tick counter that
-feeds GainStats.t_stable.
+new condition to hold for dwell = max(min_dwell_ticks, 1 + floor(10·g4))
+consecutive ticks (hysteresis against flapping; §4.3). A Tier 0 violation, by
+contrast, switches to PROTECTION immediately: real danger must not wait for dwell.
+The system also exposes allowed actions, the layer schedule, the raw stability
+tick counter that feeds GainStats.t_stable, and unresolved_details().
 
-NOTE (§4.3 vs §8.3): dwell = 1 + floor(10·g4) is implemented by GainSystem.
-get_dwell_ticks, but wiring it here (instead of min_dwell_ticks) was verified to
-break the §8.3 convergence invariant (F→0): at rest g4→1.0 gives dwell≈11, so a
-gentle substrate never enters EXPLORATION, sigma_user/sigma_world stay out of
-band and the free-energy floor rises (~0.113 > 0.1). Wiring g4-dwell needs a
-companion boot/exploration policy decision first; deferred (see tests/known_inert).
+CHRONIC DRIVE (Ashby, §6): the aggregate E_band can be below the exploration
+threshold while a single essential variable (e.g. sigma_user) stays out of band.
+With allowed_actions(STABILITY) = {wait, self_probe}, that variable would never be
+fixed — an aggregate threshold sacrifices one essential variable for the calm of
+the others. A stateful counter (``_unresolved_ticks``) increments while ANY rho_i
+> 0 and resets when ALL are in band; after ``exploration_unresolved_ticks``
+consecutive such ticks the target is forced to EXPLORATION (only escalating
+STABILITY; PROTECTION/EXPLORATION unaffected). This makes the trap impossible by
+construction: any chronically violated variable eventually opens a mode that has
+an action to repair it. The unresolved field names go to metadata for audit.
 """
 
-__version__ = "1.1.1"
-__description__ = "Three-mode gate with min_dwell hysteresis, immediate protection on violation, restart restore; g4-dwell deferred (§4.3 vs §8.3)"
+__version__ = "1.3.0"
+__description__ = "Three-mode gate: g4-modulated dwell, chronic per-variable exploration drive (Ashby), immediate protection, restart restore"
 
 import logging
 from typing import TYPE_CHECKING, Iterable
@@ -69,7 +73,9 @@ class ModeSystem:
     Состояние между вызовами:
     - ``_current`` — текущий режим (старт STABILITY);
     - ``_counter`` — сколько тиков подряд держится условие НОВОГО режима;
-    - ``_ticks_in_current`` — сколько тиков длится текущий режим (для T_stable).
+    - ``_ticks_in_current`` — сколько тиков длится текущий режим (для T_stable);
+    - ``_unresolved_ticks`` / ``_unresolved_fields`` — хронический привод (§6):
+      сколько тиков подряд хоть одна переменная вне полосы и какие именно.
     """
 
     def __init__(self, genome: "GenomeRegistry") -> None:
@@ -78,6 +84,11 @@ class ModeSystem:
         self._separation_threshold = float(params["protection_separation_threshold"])
         self._exploration_threshold = float(params["exploration_error_threshold"])
         self._min_dwell = int(params["min_dwell_ticks"])
+        # Хронический привод (Эшби): сколько тиков подряд хоть одна переменная
+        # вне полосы, прежде чем форсировать EXPLORATION (см. шапку модуля).
+        self._exploration_unresolved_ticks = int(
+            params["exploration_unresolved_ticks"]
+        )
         layers = genome.get_layer_params()
         self._fast_threat_multiplier = float(layers["fast_threat_multiplier"])
         self._fast_stability_multiplier = float(layers["fast_stability_multiplier"])
@@ -86,6 +97,9 @@ class ModeSystem:
         self._current = Mode.STABILITY
         self._counter = 0
         self._ticks_in_current = 0
+        # Счётчик и имена непрерывно нарушенных переменных (для metadata.unresolved).
+        self._unresolved_ticks = 0
+        self._unresolved_fields: list[str] = []
 
     # ------------------------------------------------------------------
     # Состояние (только чтение)
@@ -123,6 +137,9 @@ class ModeSystem:
         self._current = mode
         self._ticks_in_current = int(ticks_in_current)
         self._counter = 0
+        # Хронический привод не персистентен (транзиентный счётчик) — старт с нуля.
+        self._unresolved_ticks = 0
+        self._unresolved_fields = []
         logger.debug(
             "ModeSystem restored: mode=%s ticks_in_current=%s",
             mode.value,
@@ -137,14 +154,19 @@ class ModeSystem:
         h: "StateVector",
         gains: "GainVector",
         violations: list[str],
+        band: dict[str, float],
     ) -> Mode:
         """Целевой режим по текущему состоянию (без гистерезиса).
 
         Порядок приоритетов §6:
         1) любое Tier 0 нарушение → PROTECTION;
         2) threat > 0.5 или separation > 0.7 → PROTECTION;
-        3) band_error > 0.15 → EXPLORATION (threat уже проверен выше);
+        3) sum(rho_i) > 0.15 (агрегат) → EXPLORATION;
         4) иначе STABILITY.
+
+        ``band`` — уже посчитанный ``band_errors(h, setpoints)`` (переиспользуем,
+        чтобы не считать дважды: тот же словарь нужен evaluate для хронического
+        привода по КАЖДОЙ переменной).
         """
         if violations:
             return Mode.PROTECTION
@@ -153,8 +175,7 @@ class ModeSystem:
             or h.coreg_separation > self._separation_threshold
         ):
             return Mode.PROTECTION
-        band = sum(band_errors(h, self._setpoints).values())
-        if band > self._exploration_threshold:
+        if sum(band.values()) > self._exploration_threshold:
             return Mode.EXPLORATION
         return Mode.STABILITY
 
@@ -167,15 +188,39 @@ class ModeSystem:
         """Обновляет режим на тике и возвращает текущий режим (§6).
 
         Логика:
-        - Tier 0 нарушение → НЕМЕДЛЕННЫЙ PROTECTION (гистерезис не ждём:
-          реальная опасность не терпит min_dwell_ticks);
-        - иначе мягкие переходы (threat/separation/band_error) требуют
-          удержания нового условия min_dwell_ticks тиков подряд;
+        - Tier 0 нарушение → НЕМЕДЛЕННЫЙ PROTECTION (гистерезис не ждём);
+        - хронический привод: если хоть одна переменная вне полосы непрерывно
+          ≥ ``exploration_unresolved_ticks`` тиков, а агрегат ниже порога (target
+          STABILITY) → форсируем EXPLORATION (Эшби: не жертвуем одну essential
+          variable ради спокойствия остальных);
+        - иначе мягкие переходы требуют удержания нового условия
+          ``dwell = max(min_dwell_ticks, 1 + floor(10·g4))`` тиков подряд;
         - ``_ticks_in_current`` увеличивается каждый вызов и сбрасывается при
           смене режима.
         """
         violation_list = list(violations)
-        target = self._compute_target(h, gains, violation_list)
+        band = band_errors(h, self._setpoints)
+        # Хронический привод по КАЖДОЙ переменной (не только по агрегату).
+        unresolved = [name for name, rho in band.items() if rho > 0.0]
+        if unresolved:
+            self._unresolved_ticks += 1
+            self._unresolved_fields = unresolved
+        else:
+            self._unresolved_ticks = 0
+            self._unresolved_fields = []
+
+        target = self._compute_target(h, gains, violation_list, band)
+        # Эскалация только STABILITY→EXPLORATION (PROTECTION/EXPLORATION не трогаем).
+        if (
+            not violation_list
+            and target == Mode.STABILITY
+            and self._unresolved_ticks >= self._exploration_unresolved_ticks
+        ):
+            target = Mode.EXPLORATION
+
+        # dwell = max(min_dwell_ticks, 1 + floor(10·g4)) — вариант A (§6 ↔ §4.3):
+        # конституционный минимум + динамическая модуляция от inhibition_gain.
+        dwell = max(self._min_dwell, 1 + int(10.0 * gains.inhibition_gain))
 
         if violation_list:
             # Реальная опасность: меняем режим сразу, счётчик гистерезиса сброшен.
@@ -189,13 +234,20 @@ class ModeSystem:
         else:
             # Условие нового режима держится ещё один тик.
             self._counter += 1
-            if self._counter >= self._min_dwell:
+            if self._counter >= dwell:
                 self._current = target
                 self._counter = 0
                 self._ticks_in_current = 0
 
         self._ticks_in_current += 1
         return self._current
+
+    def unresolved_details(self) -> dict[str, object]:
+        """Диагностика хронического привода (§6) для metadata: счётчик + поля."""
+        return {
+            "ticks": self._unresolved_ticks,
+            "fields": list(self._unresolved_fields),
+        }
 
     # ------------------------------------------------------------------
     # Планировщик и множества действий
