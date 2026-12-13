@@ -270,6 +270,8 @@ python scripts/run_ablations.py
 If an ablation does not produce the expected effect, the component is not causal. This is a falsifiable architecture, not a belief.
 Outcomes: what works, what doesn't
 
+#outcomes-what-works-what-doesnt
+
 The project is closed at Phase 0. An honest report — what remained working and what turned out to be architectural garbage.
 What works (and can be used)
 
