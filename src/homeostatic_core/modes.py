@@ -27,7 +27,7 @@ __version__ = "1.3.0"
 __description__ = "Three-mode gate: g4-modulated dwell, chronic per-variable exploration drive (Ashby), immediate protection, restart restore"
 
 import logging
-from typing import TYPE_CHECKING, Iterable
+from typing import TYPE_CHECKING, Iterable, TypedDict
 
 from homeostatic_core.invariants import band_errors
 from homeostatic_core.types import Action, Mode
@@ -39,6 +39,17 @@ if TYPE_CHECKING:  # Импорт только для подсказок тип�
 
 # Логгер для модуля
 logger = logging.getLogger(__name__)
+
+
+class UnresolvedDetails(TypedDict):
+    """Диагностика хронического привода (§6) для metadata.unresolved.
+
+    ``ticks`` — сколько тиков подряд хоть одна переменная вне полосы;
+    ``fields`` — имена непрерывно нарушенных переменных (для аудита).
+    """
+
+    ticks: int
+    fields: list[str]
 
 # Команда медленному слою по режимам (§6).
 _SLOW_SCHEDULE = {
@@ -242,7 +253,7 @@ class ModeSystem:
         self._ticks_in_current += 1
         return self._current
 
-    def unresolved_details(self) -> dict[str, object]:
+    def unresolved_details(self) -> UnresolvedDetails:
         """Диагностика хронического привода (§6) для metadata: счётчик + поля."""
         return {
             "ticks": self._unresolved_ticks,
